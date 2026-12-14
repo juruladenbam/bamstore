@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Box, Heading, Input, Button, VStack, HStack, Text, Textarea, NativeSelect } from '@chakra-ui/react';
+import { Box, Heading, Input, Button, VStack, HStack, Text, Textarea, NativeSelect, Switch } from '@chakra-ui/react';
 import client from '../../api/client';
 import { STORAGE_URL } from '../../config';
 import type { Category, ProductVariant, ProductSku, Vendor } from '../../types';
@@ -47,6 +47,7 @@ const ProductForm: React.FC = () => {
     stock: '' as string | number,
     simple_sku: '', // SKU for simple products
     status: 'ready',
+    is_active: true,
     category_id: '',
     vendor_id: '',
     variants: [] as { id?: number; name: string; type: string; price_adjustment: string | number }[],
@@ -98,6 +99,7 @@ const ProductForm: React.FC = () => {
           stock: globalStock,
           simple_sku: simpleSku,
           status: p.status,
+          is_active: p.is_active !== false,
           category_id: p.category_id.toString(),
           vendor_id: p.vendor_id ? p.vendor_id.toString() : '',
           cost: p.cost ? formatNumber(Math.floor(Number(p.cost.cost))) : '',
@@ -551,6 +553,27 @@ const ProductForm: React.FC = () => {
               <option value="pre_order">Pre-Order</option>
             </NativeSelect.Field>
           </NativeSelect.Root>
+        </Box>
+
+        <Box>
+          <HStack justify="space-between" align="center" maxW="lg">
+            <Box>
+              <Text fontWeight="medium">Aktifkan Produk</Text>
+              <Text fontSize="sm" color="gray.600">
+                Jika dinonaktifkan, produk tidak dapat ditransaksikan.
+              </Text>
+            </Box>
+            <Switch.Root
+              checked={formData.is_active}
+              onCheckedChange={e => setFormData({ ...formData, is_active: e.checked })}
+              colorPalette="teal"
+            >
+              <Switch.HiddenInput />
+              <Switch.Control>
+                <Switch.Thumb />
+              </Switch.Control>
+            </Switch.Root>
+          </HStack>
         </Box>
 
         <Box>

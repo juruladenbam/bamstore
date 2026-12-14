@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Box, Heading, Button, Badge, HStack } from '@chakra-ui/react';
+import { Box, Heading, Button, Badge, HStack, Switch } from '@chakra-ui/react';
 import { Link } from 'react-router-dom';
 import client from '../../api/client';
 import type { Product } from '../../types';
@@ -43,6 +43,27 @@ const AdminProductList: React.FC = () => {
     setIsDeleteDialogOpen(true);
   };
 
+  const handleToggleActive = async (product: Product, checked: boolean) => {
+    try {
+      await client.put(`/admin/products/${product.id}`, { is_active: checked });
+      setProducts(prev => prev.map(p => (p.id === product.id ? { ...p, is_active: checked } : p)));
+      toaster.create({
+        title: checked ? "Produk Diaktifkan" : "Produk Dinonaktifkan",
+        description: checked
+          ? `${product.name} kembali dapat ditransaksikan.`
+          : `${product.name} tidak dapat ditransaksikan.`,
+        type: "success",
+      });
+    } catch (error) {
+      console.error(error);
+      toaster.create({
+        title: "Kesalahan",
+        description: "Gagal mengubah status produk.",
+        type: "error",
+      });
+    }
+  };
+
   const confirmDelete = async () => {
     try {
       await Promise.all(deleteIds.map(id => client.delete(`/admin/products/${id}`)));
@@ -74,6 +95,27 @@ const AdminProductList: React.FC = () => {
         <Badge colorPalette={product.status === 'ready' ? 'green' : 'blue'}>
           {product.status}
         </Badge>
+      )
+    },
+    {
+      header: 'Aktif',
+      cell: (product) => (
+        <HStack gap={2}>
+          <Switch.Root
+            checked={product.is_active !== false}
+            onCheckedChange={(e) => handleToggleActive(product, e.checked)}
+            colorPalette="teal"
+            size="sm"
+          >
+            <Switch.HiddenInput />
+            <Switch.Control>
+              <Switch.Thumb />
+            </Switch.Control>
+          </Switch.Root>
+          <Badge colorPalette={product.is_active !== false ? 'green' : 'gray'}>
+            {product.is_active !== false ? 'Aktif' : 'Nonaktif'}
+          </Badge>
+        </HStack>
       )
     },
     { 

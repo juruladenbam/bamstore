@@ -80,6 +80,17 @@ class CheckoutController extends Controller
             'coupon_code' => 'nullable|string',
         ]);
 
+        $inactiveProducts = \App\Models\Product::whereIn(
+            'id',
+            collect($validated['items'])->pluck('product_id')->unique()
+        )->where('is_active', false)->pluck('name');
+
+        if ($inactiveProducts->isNotEmpty()) {
+            return response()->json([
+                'message' => 'Produk berikut sedang dinonaktifkan dan tidak dapat ditransaksikan: ' . $inactiveProducts->implode(', '),
+            ], 422);
+        }
+
         try {
             DB::beginTransaction();
 

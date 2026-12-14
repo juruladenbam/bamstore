@@ -223,9 +223,10 @@ const Checkout: React.FC = () => {
       });
     } catch (error) {
       console.error(error);
+      const err = error as { response?: { data?: { message?: string } } };
       toaster.create({
         title: "Pesanan Gagal",
-        description: "Gagal membuat pesanan. Silakan coba lagi.",
+        description: err.response?.data?.message || "Gagal membuat pesanan. Silakan coba lagi.",
         type: "error",
       });
       setIsDialogOpen(false);

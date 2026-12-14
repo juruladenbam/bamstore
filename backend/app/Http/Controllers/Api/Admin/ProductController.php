@@ -78,6 +78,7 @@ class ProductController extends Controller
             'name' => 'required|string|max:255',
             'description' => 'nullable|string',
             'status' => 'required|in:ready,pre_order',
+            'is_active' => 'sometimes|boolean',
             'base_price' => 'required|numeric|min:0',
             'cost' => 'nullable|numeric|min:0', // New field for HPP
             'image_url' => 'nullable|string',
@@ -247,6 +248,7 @@ class ProductController extends Controller
             'name' => 'sometimes|string|max:255',
             'description' => 'nullable|string',
             'status' => 'sometimes|in:ready,pre_order',
+            'is_active' => 'sometimes|boolean',
             'base_price' => 'sometimes|numeric|min:0',
             'cost' => 'nullable|numeric|min:0', // New field for HPP
             'image_url' => 'nullable|string',

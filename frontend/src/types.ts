@@ -51,6 +51,7 @@ export interface Product {
   slug?: string;
   description?: string;
   status: 'ready' | 'pre_order';
+  is_active: boolean;
   base_price: number;
   image_url?: string;
   images?: ProductImage[];

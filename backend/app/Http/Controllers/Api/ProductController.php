@@ -24,12 +24,15 @@ class ProductController extends Controller
         $cacheKey = 'products_' . md5(json_encode($request->all()));
 
         $products = \Illuminate\Support\Facades\Cache::remember($cacheKey, 60 * 60, function () use ($request) {
-            $query = Product::with(['category', 'variants', 'images']);
+            $query = Product::with(['category', 'variants', 'images'])
+                ->where('is_active', true);
 
             if ($request->has('search')) {
                 $search = $request->input('search');
-                $query->where('name', 'like', "%{$search}%")
+                $query->where(function ($q) use ($search) {
+                    $q->where('name', 'like', "%{$search}%")
                       ->orWhere('description', 'like', "%{$search}%");
+                });
             }
 
             return $query->get();

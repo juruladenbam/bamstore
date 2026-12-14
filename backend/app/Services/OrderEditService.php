@@ -71,6 +71,11 @@ class OrderEditService
     {
         return DB::transaction(function () use ($order, $itemData, $editor) {
             $product = Product::findOrFail($itemData['product_id']);
+
+            if (!$product->is_active) {
+                throw new \Exception("Produk {$product->name} sedang dinonaktifkan dan tidak dapat ditambahkan.");
+            }
+
             $variantIds = $itemData['variant_ids'] ?? [];
             sort($variantIds);
 
@@ -209,6 +214,13 @@ class OrderEditService
                         sort($skuVariantIds);
                         return $skuVariantIds == $variantIds;
                     });
+
+                if ($delta > 0) {
+                    $product = Product::find($item->product_id);
+                    if ($product && !$product->is_active) {
+                        throw new \Exception("Produk {$product->name} sedang dinonaktifkan dan tidak dapat ditambahkan.");
+                    }
+                }
 
                 if ($sku) {
                     if ($delta > 0) {
@@ -427,6 +439,15 @@ class OrderEditService
      */
     public function checkStockAvailability(int $productId, array $variantIds, int $requiredQuantity, ?int $excludeItemId = null): array
     {
+        $product = Product::find($productId);
+        if ($product && !$product->is_active) {
+            return [
+                'available' => false,
+                'stock' => null,
+                'message' => "Produk {$product->name} sedang dinonaktifkan",
+            ];
+        }
+
         sort($variantIds);
         
         $sku = ProductSku::where('product_id', $productId)

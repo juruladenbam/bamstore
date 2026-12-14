@@ -181,6 +181,15 @@ const ProductDetail: React.FC = () => {
   };
 
   const handleAddToCart = () => {
+    if (product.is_active === false) {
+      toaster.create({
+        title: "Produk Tidak Tersedia",
+        description: "Produk ini sedang dinonaktifkan dan tidak dapat ditransaksikan.",
+        type: "error",
+      });
+      return;
+    }
+
     const newErrors: { recipientNames?: boolean[], missingVariants?: string[] } = {};
     const errorMessages: string[] = [];
     let hasError = false;
@@ -345,9 +354,14 @@ const ProductDetail: React.FC = () => {
           {/* Column 2: Product Details & Options */}
           <VStack align="start" gap={6} w={{ base: "full", md: "50%" }}>
             <Box>
-              <Badge colorPalette={product.status === 'ready' ? 'green' : 'blue'} mb={2}>
+              <Badge colorPalette={product.status === 'ready' ? 'green' : 'blue'} mb={2} mr={2}>
                 {product.status === 'ready' ? 'STOK SIAP' : 'PRE-ORDER'}
               </Badge>
+              {product.is_active === false && (
+                <Badge colorPalette="red" mb={2}>
+                  TIDAK TERSEDIA
+                </Badge>
+              )}
               <Heading size="2xl" mb={2}>{product.name}</Heading>
               <Text fontSize="3xl" fontWeight="bold" color="teal.600">
                 Rp {currentPrice.toLocaleString()}
@@ -517,8 +531,14 @@ const ProductDetail: React.FC = () => {
                   </NumberInput.IncrementTrigger>
                 </HStack>
               </NumberInput.Root>
-              <Button colorPalette="teal" size="lg" flex={1} onClick={handleAddToCart}>
-                Tambah ke Keranjang
+              <Button
+                colorPalette="teal"
+                size="lg"
+                flex={1}
+                onClick={handleAddToCart}
+                disabled={product.is_active === false}
+              >
+                {product.is_active === false ? 'Produk Tidak Tersedia' : 'Tambah ke Keranjang'}
               </Button>
             </HStack>
           </VStack>

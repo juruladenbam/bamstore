@@ -18,8 +18,13 @@ class Product extends Model
         'slug',
         'description',
         'status',
+        'is_active',
         'base_price',
         'image_url',
+    ];
+
+    protected $casts = [
+        'is_active' => 'boolean',
     ];
 
     protected static function booted()
