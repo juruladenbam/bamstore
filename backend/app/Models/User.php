@@ -15,6 +15,13 @@ class User extends Authenticatable
     use HasFactory, Notifiable, HasApiTokens, HasRoles;
 
     /**
+     * Roles and permissions are stored under the `web` guard. Pin it explicitly
+     * so Sanctum requests (which switch the default guard to `sanctum`)
+     * keep resolving permissions against the correct guard.
+     */
+    protected $guard_name = 'web';
+
+    /**
      * The attributes that are mass assignable.
      *
      * @var list<string>
