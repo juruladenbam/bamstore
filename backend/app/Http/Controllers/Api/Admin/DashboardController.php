@@ -31,8 +31,10 @@ class DashboardController extends Controller
             ->distinct('phone_number')
             ->count('phone_number');
 
-        // 2. Recent Orders
+        // 2. Recent Orders (within date range)
         $recentOrders = Order::with('items')
+            ->whereDate('created_at', '>=', $startDate)
+            ->whereDate('created_at', '<=', $endDate)
             ->latest()
             ->take(5)
             ->get();
