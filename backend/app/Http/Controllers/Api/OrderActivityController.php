@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\OrderItem;
 use Illuminate\Http\Request;
+use Carbon\Carbon;
 
 class OrderActivityController extends Controller
 {
@@ -28,9 +29,14 @@ class OrderActivityController extends Controller
      */
     public function index(Request $request)
     {
+        $endDate = $request->input('end_date', Carbon::now()->toDateString());
+        $startDate = $request->input('start_date', Carbon::now()->subDays(50)->toDateString());
+
         $query = OrderItem::with(['product', 'variants', 'order'])
-            ->whereHas('order', function($q) {
-                $q->where('status', '!=', 'cancelled');
+            ->whereHas('order', function($q) use ($startDate, $endDate) {
+                $q->where('status', '!=', 'cancelled')
+                  ->whereDate('created_at', '>=', $startDate)
+                  ->whereDate('created_at', '<=', $endDate);
             });
 
         if ($request->has('search')) {
@@ -82,9 +88,14 @@ class OrderActivityController extends Controller
             "QOBILAH SAIDAH", "QOBILAH THOHIR AL ALY", "NYAI NIHAYA (NGAGLIK)"
         ];
 
+        $endDate = $request->input('end_date', Carbon::now()->toDateString());
+        $startDate = $request->input('start_date', Carbon::now()->subDays(50)->toDateString());
+
         $items = OrderItem::with(['product', 'variants', 'order'])
-            ->whereHas('order', function($q) {
-                $q->where('status', '!=', 'cancelled');
+            ->whereHas('order', function($q) use ($startDate, $endDate) {
+                $q->where('status', '!=', 'cancelled')
+                  ->whereDate('created_at', '>=', $startDate)
+                  ->whereDate('created_at', '<=', $endDate);
             })
             ->latest()
             ->get();

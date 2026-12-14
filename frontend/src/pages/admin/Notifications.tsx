@@ -6,6 +6,7 @@ import {
   Badge,
   Flex,
   IconButton,
+  Input,
 } from '@chakra-ui/react';
 import { FiCheck, FiEye } from 'react-icons/fi';
 import { useNavigate, useOutletContext } from 'react-router-dom';
@@ -14,7 +15,7 @@ import DataTable, { type Column } from '../../components/DataTable';
 import type { Notification } from './AdminLayout'; // Import the interface from AdminLayout
 
 const Notifications = () => {
-  const { notifications, markAsRead, markAllAsRead } = useOutletContext<AdminOutletContext>();
+  const { notifications, markAsRead, markAllAsRead, notificationDateRange, setNotificationDateRange } = useOutletContext<AdminOutletContext>();
   const navigate = useNavigate();
 
   const viewOrder = (orderId: number, notificationId: string) => {
@@ -79,11 +80,28 @@ const Notifications = () => {
 
   return (
     <Box p={5}>
-      <Flex justify="space-between" align="center" mb={5}>
+      <Flex justify="space-between" align="center" mb={5} wrap="wrap" gap={3}>
         <Heading size="lg">Notifikasi</Heading>
-        <Button colorPalette="blue" onClick={markAllAsRead} disabled={notifications.every(n => n.read)}>
-          Tandai Semua Dibaca
-        </Button>
+        <Flex gap={2} align="center" wrap="wrap">
+          <Input
+            type="date"
+            size="sm"
+            value={notificationDateRange.startDate}
+            onChange={(e) => setNotificationDateRange({ ...notificationDateRange, startDate: e.target.value })}
+            maxW="2xs"
+          />
+          <Text color="gray.500" fontSize="sm">-</Text>
+          <Input
+            type="date"
+            size="sm"
+            value={notificationDateRange.endDate}
+            onChange={(e) => setNotificationDateRange({ ...notificationDateRange, endDate: e.target.value })}
+            maxW="2xs"
+          />
+          <Button colorPalette="blue" onClick={markAllAsRead} disabled={notifications.every(n => n.read)}>
+            Tandai Semua Dibaca
+          </Button>
+        </Flex>
       </Flex>
 
       <DataTable

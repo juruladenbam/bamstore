@@ -207,10 +207,10 @@ const ProductReportTable: React.FC<ProductReportTableProps> = ({ productName, ve
 
 const VendorReport: React.FC = () => {
     const today = new Date();
-    const thirtyDaysAgo = new Date();
-    thirtyDaysAgo.setDate(today.getDate() - 30);
+    const fiftyDaysAgo = new Date();
+    fiftyDaysAgo.setDate(today.getDate() - 50);
 
-    const [startDate, setStartDate] = useState(thirtyDaysAgo.toISOString().split('T')[0]);
+    const [startDate, setStartDate] = useState(fiftyDaysAgo.toISOString().split('T')[0]);
     const [endDate, setEndDate] = useState(today.toISOString().split('T')[0]);
     const [reportData, setReportData] = useState<any[]>([]);
     const [vendors, setVendors] = useState<any[]>([]);

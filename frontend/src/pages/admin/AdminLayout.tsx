@@ -1,4 +1,4 @@
-import React, { useEffect, useState }             from 'react';
+import React, { useEffect, useRef, useState }     from 'react';
 import { 
   Box, 
   Flex, 
@@ -62,13 +62,31 @@ export interface Notification {
   raw?: ApiNotification; // Keep raw data for full view
 }
 
+export interface NotificationDateRange {
+  startDate: string;
+  endDate: string;
+}
+
 export interface AdminOutletContext {
   notifications: Notification[];
   unreadCount: number;
   markAsRead: (id: string) => void;
   markAllAsRead: () => void;
   refreshNotifications: () => void;
+  notificationDateRange: NotificationDateRange;
+  setNotificationDateRange: (range: NotificationDateRange) => void;
 }
+
+const getDefaultNotificationDateRange = (): NotificationDateRange => {
+  const today = new Date();
+  const fiftyDaysAgo = new Date();
+  fiftyDaysAgo.setDate(today.getDate() - 50);
+  const formatDate = (date: Date) => date.toISOString().split('T')[0];
+  return {
+    startDate: formatDate(fiftyDaysAgo),
+    endDate: formatDate(today),
+  };
+};
 
 const AdminLayout: React.FC = () => {
   const navigate = useNavigate();
@@ -76,6 +94,9 @@ const AdminLayout: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [notificationDateRange, setNotificationDateRange] = useState<NotificationDateRange>(getDefaultNotificationDateRange);
+  const notificationDateRangeRef = useRef(notificationDateRange);
+  notificationDateRangeRef.current = notificationDateRange;
   const [currentUser, setCurrentUser] = useState<any>(null);
   
   const [isSidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -84,7 +105,12 @@ const AdminLayout: React.FC = () => {
   const isMobile = useBreakpointValue({ base: true, lg: false });
 
   const fetchNotifications = () => {
-      client.get('/admin/notifications').then(response => {
+      client.get('/admin/notifications', {
+          params: {
+              start_date: notificationDateRangeRef.current.startDate,
+              end_date: notificationDateRangeRef.current.endDate,
+          },
+      }).then(response => {
           const backendNotifications = response.data.data;
           const formattedNotifications = backendNotifications.map((n: any) => ({
             id: n.id,
@@ -133,10 +159,15 @@ const AdminLayout: React.FC = () => {
         Notification.requestPermission();
       }
 
-      fetchNotifications();
       fetchUser();
     }
   }, [navigate]);
+
+  useEffect(() => {
+    if (localStorage.getItem('token')) {
+      fetchNotifications();
+    }
+  }, [notificationDateRange.startDate, notificationDateRange.endDate]);
 
   // Chakra UI v3 seems to have removed or changed useToast.
   // Temporarily commenting out toast related code to fix build.
@@ -500,7 +531,7 @@ const AdminLayout: React.FC = () => {
 
         {/* Content Area */}
         <Box flex={1} p={{ base: 4, md: 8 }}>
-          <Outlet context={{ notifications, unreadCount, markAsRead, markAllAsRead, refreshNotifications: fetchNotifications } satisfies AdminOutletContext} />
+          <Outlet context={{ notifications, unreadCount, markAsRead, markAllAsRead, refreshNotifications: fetchNotifications, notificationDateRange, setNotificationDateRange } satisfies AdminOutletContext} />
         </Box>
       </Box>
 

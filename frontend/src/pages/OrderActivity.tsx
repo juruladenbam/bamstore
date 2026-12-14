@@ -14,16 +14,34 @@ interface ActivityItem {
   status: string;
 }
 
+const getDefaultDateRange = () => {
+  const today = new Date();
+  const fiftyDaysAgo = new Date();
+  fiftyDaysAgo.setDate(today.getDate() - 50);
+  const formatDate = (date: Date) => date.toISOString().split('T')[0];
+  return {
+    startDate: formatDate(fiftyDaysAgo),
+    endDate: formatDate(today),
+  };
+};
+
 const OrderActivity: React.FC = () => {
   const [items, setItems] = useState<ActivityItem[]>([]);
   const [search, setSearch] = useState('');
+  const [dateRange, setDateRange] = useState(getDefaultDateRange);
   const [loading, setLoading] = useState(true);
   const [isShareOpen, setIsShareOpen] = useState(false);
 
   useEffect(() => {
     const fetchActivity = async () => {
       try {
-        const res = await client.get(`/order-activity?search=${search}`);
+        const res = await client.get('/order-activity', {
+          params: {
+            search,
+            start_date: dateRange.startDate,
+            end_date: dateRange.endDate,
+          },
+        });
         setItems(res.data);
         setLoading(false);
       } catch (error) {
@@ -37,7 +55,7 @@ const OrderActivity: React.FC = () => {
     }, 500);
 
     return () => clearTimeout(timeoutId);
-  }, [search]);
+  }, [search, dateRange.startDate, dateRange.endDate]);
 
   return (
     <Container maxW="container.lg" py={10}>
@@ -55,12 +73,27 @@ const OrderActivity: React.FC = () => {
       </Flex>
 
       <VStack gap={6} align="stretch">
-        <Input
-          placeholder="Cari berdasarkan Nama Penerima..."
-          value={search}
-          onChange={e => setSearch(e.target.value)}
-          maxW="md"
-        />
+        <Flex gap={3} wrap="wrap" align="center">
+          <Input
+            placeholder="Cari berdasarkan Nama Penerima..."
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            maxW="md"
+          />
+          <Input
+            type="date"
+            value={dateRange.startDate}
+            onChange={e => setDateRange({ ...dateRange, startDate: e.target.value })}
+            maxW="2xs"
+          />
+          <Text color="gray.500">-</Text>
+          <Input
+            type="date"
+            value={dateRange.endDate}
+            onChange={e => setDateRange({ ...dateRange, endDate: e.target.value })}
+            maxW="2xs"
+          />
+        </Flex>
 
         {/* Desktop Table View */}
         <Box bg="white" borderRadius="lg" shadow="sm" overflow="hidden" display={{ base: 'none', md: 'block' }}>

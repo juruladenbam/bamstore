@@ -11,14 +11,25 @@ use Carbon\Carbon;
 
 class DashboardController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        // 1. Overview Stats
-        $totalRevenue = Order::where('status', '!=', 'cancelled')->sum('grand_total');
-        $totalOrders = Order::count();
+        $endDate = $request->input('end_date', Carbon::now()->toDateString());
+        $startDate = $request->input('start_date', Carbon::now()->subDays(50)->toDateString());
+
+        // 1. Overview Stats (within date range, default last 50 days)
+        $totalRevenue = Order::where('status', '!=', 'cancelled')
+            ->whereDate('created_at', '>=', $startDate)
+            ->whereDate('created_at', '<=', $endDate)
+            ->sum('grand_total');
+        $totalOrders = Order::whereDate('created_at', '>=', $startDate)
+            ->whereDate('created_at', '<=', $endDate)
+            ->count();
         $totalProducts = Product::count();
-        // Count unique customers based on phone_number
-        $totalCustomers = Order::distinct('phone_number')->count('phone_number');
+        // Count unique customers based on phone_number (within date range)
+        $totalCustomers = Order::whereDate('created_at', '>=', $startDate)
+            ->whereDate('created_at', '<=', $endDate)
+            ->distinct('phone_number')
+            ->count('phone_number');
 
         // 2. Recent Orders
         $recentOrders = Order::with('items')
@@ -26,19 +37,22 @@ class DashboardController extends Controller
             ->take(5)
             ->get();
 
-        // 3. Sales Chart (Last 30 days)
+        // 3. Sales Chart (within date range, default last 50 days)
         $salesData = Order::select(
                 DB::raw('DATE(created_at) as date'),
                 DB::raw('SUM(grand_total) as total')
             )
             ->where('status', '!=', 'cancelled')
-            ->where('created_at', '>=', Carbon::now()->subDays(30))
+            ->whereDate('created_at', '>=', $startDate)
+            ->whereDate('created_at', '<=', $endDate)
             ->groupBy('date')
             ->orderBy('date')
             ->get();
 
-        // 4. Order Status Distribution
+        // 4. Order Status Distribution (within date range)
         $orderStatus = Order::select('status', DB::raw('count(*) as count'))
+            ->whereDate('created_at', '>=', $startDate)
+            ->whereDate('created_at', '<=', $endDate)
             ->groupBy('status')
             ->get();
 
@@ -52,6 +66,10 @@ class DashboardController extends Controller
             'recent_orders' => $recentOrders,
             'sales_chart' => $salesData,
             'order_status' => $orderStatus,
+            'period' => [
+                'start' => $startDate,
+                'end' => $endDate,
+            ],
         ]);
     }
 }

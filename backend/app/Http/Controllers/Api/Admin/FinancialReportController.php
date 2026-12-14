@@ -24,8 +24,8 @@ class FinancialReportController extends Controller
      */
     public function index(Request $request)
     {
-        $startDate = $request->input('start_date', Carbon::now()->startOfMonth()->toDateString());
-        $endDate = $request->input('end_date', Carbon::now()->endOfMonth()->toDateString());
+        $startDate = $request->input('start_date', Carbon::now()->subDays(50)->toDateString());
+        $endDate = $request->input('end_date', Carbon::now()->toDateString());
 
         $paidStatuses = ['paid', 'processed', 'ready_pickup', 'completed', 'shipped', 'delivered'];
 

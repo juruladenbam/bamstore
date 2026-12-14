@@ -28,12 +28,12 @@ const FinancialReport: React.FC = () => {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
-  // Default to last 30 days
+  // Default to last 50 days
   const today = new Date();
-  const thirtyDaysAgo = new Date();
-  thirtyDaysAgo.setDate(today.getDate() - 30);
+  const fiftyDaysAgo = new Date();
+  fiftyDaysAgo.setDate(today.getDate() - 50);
 
-  const firstDay = thirtyDaysAgo.toISOString().split('T')[0];
+  const firstDay = fiftyDaysAgo.toISOString().split('T')[0];
   const lastDay = today.toISOString().split('T')[0];
 
   const [startDate, setStartDate] = useState(firstDay);

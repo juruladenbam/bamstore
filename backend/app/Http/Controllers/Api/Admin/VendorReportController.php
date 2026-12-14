@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\OrderItem;
 use Illuminate\Http\Request;
+use Carbon\Carbon;
 
 class VendorReportController extends Controller
 {
@@ -30,8 +31,8 @@ class VendorReportController extends Controller
     public function recap(Request $request)
     {
         $vendorId = $request->input('vendor_id');
-        $startDate = $request->input('start_date');
-        $endDate = $request->input('end_date');
+        $startDate = $request->input('start_date', Carbon::now()->subDays(50)->toDateString());
+        $endDate = $request->input('end_date', Carbon::now()->toDateString());
 
         $query = OrderItem::with(['product.vendor', 'variants', 'order'])
             ->whereHas('order', function ($q) use ($startDate, $endDate) {

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Carbon\Carbon;
 
 class NotificationController extends Controller
 {
@@ -11,8 +12,14 @@ class NotificationController extends Controller
     {
         $user = $request->user();
 
+        $endDate = $request->input('end_date', Carbon::now()->toDateString());
+        $startDate = $request->input('start_date', Carbon::now()->subDays(50)->toDateString());
+
         // Get notifications, paginated
-        $notifications = $user->notifications()->paginate(20);
+        $notifications = $user->notifications()
+            ->whereDate('created_at', '>=', $startDate)
+            ->whereDate('created_at', '<=', $endDate)
+            ->paginate(20);
 
         return response()->json($notifications);
     }

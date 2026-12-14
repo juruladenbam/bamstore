@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Box, SimpleGrid, Stat, Heading, Table, Card, Text, Stack, Badge } from '@chakra-ui/react';
+import { Box, SimpleGrid, Stat, Heading, Table, Card, Text, Stack, Badge, HStack, Input } from '@chakra-ui/react';
 import client from '../../api/client';
 import { toaster } from '../../components/ui/toaster';
 
@@ -15,12 +15,29 @@ interface DashboardData {
     order_status: { status: string; count: number }[];
 }
 
+const getDefaultDateRange = () => {
+    const today = new Date();
+    const fiftyDaysAgo = new Date();
+    fiftyDaysAgo.setDate(today.getDate() - 50);
+    const formatDate = (date: Date) => date.toISOString().split('T')[0];
+    return {
+        startDate: formatDate(fiftyDaysAgo),
+        endDate: formatDate(today),
+    };
+};
+
 const Dashboard: React.FC = () => {
     const [data, setData] = useState<DashboardData | null>(null);
     const [loading, setLoading] = useState(true);
+    const [dateRange, setDateRange] = useState(getDefaultDateRange);
 
     useEffect(() => {
-        client.get('/admin/dashboard')
+        client.get('/admin/dashboard', {
+            params: {
+                start_date: dateRange.startDate,
+                end_date: dateRange.endDate,
+            },
+        })
             .then(res => {
                 setData(res.data);
                 setLoading(false);
@@ -34,14 +51,31 @@ const Dashboard: React.FC = () => {
                 });
                 setLoading(false);
             });
-    }, []);
+    }, [dateRange.startDate, dateRange.endDate]);
 
     if (loading) return <Box p={5}>Loading...</Box>;
     if (!data) return <Box p={5}>No data available</Box>;
 
     return (
         <Box>
-            <Heading mb={5}>Dashboard Overview</Heading>
+            <HStack justify="space-between" align="center" mb={5} wrap="wrap" gap={3}>
+                <Heading>Dashboard Overview</Heading>
+                <HStack gap={2}>
+                    <Input
+                        type="date"
+                        size="sm"
+                        value={dateRange.startDate}
+                        onChange={(e) => setDateRange({ ...dateRange, startDate: e.target.value })}
+                    />
+                    <Text fontSize="sm" color="gray.500">-</Text>
+                    <Input
+                        type="date"
+                        size="sm"
+                        value={dateRange.endDate}
+                        onChange={(e) => setDateRange({ ...dateRange, endDate: e.target.value })}
+                    />
+                </HStack>
+            </HStack>
 
             <SimpleGrid columns={{ base: 1, md: 2, lg: 4 }} gap={5} mb={10}>
                 <StatCard label="Total Revenue" value={`Rp ${parseInt(data.stats.total_revenue.toString()).toLocaleString()}`} />
