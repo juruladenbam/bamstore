@@ -1,0 +1,615 @@
+import React, { useEffect, useState } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
+import {
+  Badge,
+  Box,
+  Button,
+  Card,
+  Checkbox,
+  HStack,
+  Heading,
+  Input,
+  NativeSelect,
+  Stack,
+  Text,
+  Textarea,
+  Link as ChakraLink,
+} from '@chakra-ui/react';
+import { FiRefreshCw, FiPlay, FiEdit3, FiCheck, FiX, FiCopy, FiDownload, FiRotateCcw } from 'react-icons/fi';
+import client from '../../api/client';
+import { toaster } from '../../components/ui/toaster';
+import {
+  DialogRoot,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogBody,
+  DialogFooter,
+  DialogActionTrigger,
+} from '../../components/ui/dialog';
+
+const STATUS_COLORS: Record<string, string> = {
+  needs_review: 'orange',
+  draft: 'blue',
+  approved: 'green',
+  rejected: 'red',
+  duplicate: 'purple',
+  imported: 'teal',
+  superseded: 'gray',
+};
+
+const todayString = () => {
+  const d = new Date();
+  const offset = d.getTimezoneOffset();
+  return new Date(d.getTime() - offset * 60000).toISOString().split('T')[0];
+};
+
+const AdminChatOrders: React.FC = () => {
+  const [candidates, setCandidates] = useState<any[]>([]);
+  const [statuses, setStatuses] = useState<Record<string, string>>({});
+  const [products, setProducts] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [summarizing, setSummarizing] = useState(false);
+  const [summaryDate, setSummaryDate] = useState(todayString());
+  const [filterStatus, setFilterStatus] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [duplicatesOnly, setDuplicatesOnly] = useState(false);
+  const [selected, setSelected] = useState<any | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const fetchCandidates = async () => {
+    setLoading(true);
+    try {
+      const params: Record<string, any> = {};
+      if (filterStatus) params.status = filterStatus;
+      if (dateFrom) params.date_from = dateFrom;
+      if (dateTo) params.date_to = dateTo;
+      if (duplicatesOnly) params.duplicates_only = 1;
+      const res = await client.get('/admin/wa-order-candidates', { params });
+      setCandidates(Array.isArray(res.data?.candidates) ? res.data.candidates : []);
+      setStatuses(res.data?.statuses || {});
+    } catch (error: any) {
+      console.error(error);
+      toaster.create({
+        title: 'Gagal mengambil kandidat pesanan',
+        description: error?.response?.data?.message,
+        type: 'error',
+      });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const fetchProducts = async () => {
+    try {
+      const res = await client.get('/admin/products');
+      setProducts(Array.isArray(res.data) ? res.data : []);
+    } catch (error) {
+      console.error(error);
+    }
+  };
+
+  useEffect(() => {
+    fetchProducts();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    fetchCandidates();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filterStatus, dateFrom, dateTo, duplicatesOnly]);
+
+  const handleSummarize = async () => {
+    setSummarizing(true);
+    try {
+      const res = await client.post('/admin/wablas/summarize', {
+        date: summaryDate,
+        force: true,
+      });
+      if (res.data?.success) {
+        toaster.create({ title: 'Ringkasan selesai diproses', type: 'success' });
+      } else {
+        const err = (res.data?.runs || []).map((r: any) => r.error).filter(Boolean).join('; ');
+        toaster.create({
+          title: 'Ringkasan gagal sebagian',
+          description: err || res.data?.message,
+          type: 'warning',
+        });
+      }
+      fetchCandidates();
+    } catch (error: any) {
+      toaster.create({
+        title: 'Gagal memproses ringkasan',
+        description: error?.response?.data?.message || 'Terjadi kesalahan',
+        type: 'error',
+      });
+    } finally {
+      setSummarizing(false);
+    }
+  };
+
+  const runAction = async (candidate: any, action: string, body: any = {}) => {
+    try {
+      const res = await client.post(`/admin/wa-order-candidates/${candidate.id}/${action}`, body);
+      toaster.create({ title: res.data?.message || 'Berhasil', type: 'success' });
+      fetchCandidates();
+      if (selected && selected.id === candidate.id) {
+        setSelected(null);
+      }
+    } catch (error: any) {
+      toaster.create({
+        title: 'Gagal',
+        description: error?.response?.data?.message || 'Terjadi kesalahan',
+        type: 'error',
+      });
+    }
+  };
+
+  const openEdit = (candidate: any) => {
+    setSelected(JSON.parse(JSON.stringify(candidate)));
+  };
+
+  const updateSelected = (key: string, value: any) => {
+    setSelected((prev: any) => (prev ? { ...prev, [key]: value } : prev));
+  };
+
+  const updateSelectedItem = (index: number, key: string, value: any) => {
+    setSelected((prev: any) => {
+      if (!prev) return prev;
+      const items = [...prev.items];
+      items[index] = { ...items[index], [key]: value };
+      return { ...prev, items };
+    });
+  };
+
+  const toggleItemVariant = (index: number, variantId: number, checked: boolean) => {
+    setSelected((prev: any) => {
+      if (!prev) return prev;
+      const items = [...prev.items];
+      const current: number[] = items[index].variant_ids || [];
+      items[index] = {
+        ...items[index],
+        variant_ids: checked ? [...current, variantId] : current.filter((id) => id !== variantId),
+      };
+      return { ...prev, items };
+    });
+  };
+
+  const handleSaveSelected = async () => {
+    if (!selected) return;
+    setSaving(true);
+    try {
+      const payload = {
+        checkout_name: selected.checkout_name || null,
+        phone_number: selected.phone_number || null,
+        qobilah: selected.qobilah || null,
+        payment_method: selected.payment_method || null,
+        notes: selected.notes || null,
+        format_source: selected.format_source || null,
+        items: (selected.items || []).map((item: any) => ({
+          id: item.id,
+          product_id: item.product_id || null,
+          recipient_name: item.recipient_name || null,
+          quantity: Number(item.quantity) || 1,
+          variant_ids: item.variant_ids || [],
+          matched_name: item.matched_name || null,
+        })),
+      };
+      const res = await client.put(`/admin/wa-order-candidates/${selected.id}`, payload);
+      toaster.create({ title: 'Perubahan kandidat disimpan', type: 'success' });
+      if (res.data?.candidate) {
+        setSelected(JSON.parse(JSON.stringify(res.data.candidate)));
+      }
+      fetchCandidates();
+    } catch (error: any) {
+      toaster.create({
+        title: 'Gagal menyimpan',
+        description: error?.response?.data?.message || 'Terjadi kesalahan',
+        type: 'error',
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const confirmAction = (candidate: any, action: string, question: string) => {
+    if (!window.confirm(question)) return;
+    runAction(candidate, action);
+  };
+
+  const handleReject = (candidate: any) => {
+    const reason = window.prompt('Alasan penolakan (opsional):', '');
+    if (reason === null) return;
+    runAction(candidate, 'reject', { reason });
+  };
+
+  const renderStatus = (status: string) => (
+    <Badge colorPalette={STATUS_COLORS[status] || 'gray'}>{statuses[status] || status}</Badge>
+  );
+
+  return (
+    <Box>
+      <HStack justify="space-between" align="flex-start" mb={6} wrap="wrap" gap={4}>
+        <Box>
+          <Heading>Pesanan dari Chat</Heading>
+          <Text color="gray.500" fontSize="sm">
+            Hasil ringkasan chat grup yang perlu direview sebelum diimport menjadi pesanan.
+          </Text>
+        </Box>
+        <HStack gap={2}>
+          <Input
+            type="date"
+            size="sm"
+            value={summaryDate}
+            onChange={(e) => setSummaryDate(e.target.value)}
+            maxW="170px"
+          />
+          <Button colorPalette="blue" onClick={handleSummarize} loading={summarizing}>
+            <FiPlay /> Ringkas Sekarang
+          </Button>
+        </HStack>
+      </HStack>
+
+      <HStack gap={3} mb={4} wrap="wrap" align="flex-end">
+        <Box>
+          <Text fontSize="xs" mb={1} fontWeight="medium">Status</Text>
+          <NativeSelect.Root size="sm">
+            <NativeSelect.Field value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
+              <option value="">Semua Status</option>
+              {Object.entries(statuses).map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </NativeSelect.Field>
+          </NativeSelect.Root>
+        </Box>
+        <Box>
+          <Text fontSize="xs" mb={1} fontWeight="medium">Dari Tanggal</Text>
+          <Input type="date" size="sm" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
+        </Box>
+        <Box>
+          <Text fontSize="xs" mb={1} fontWeight="medium">Sampai Tanggal</Text>
+          <Input type="date" size="sm" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
+        </Box>
+        <Checkbox.Root
+          checked={duplicatesOnly}
+          onCheckedChange={(e) => setDuplicatesOnly(!!e.checked)}
+        >
+          <Checkbox.HiddenInput />
+          <Checkbox.Control><Checkbox.Indicator /></Checkbox.Control>
+          <Checkbox.Label>Hanya kemungkinan duplikat</Checkbox.Label>
+        </Checkbox.Root>
+        <Button size="sm" variant="outline" onClick={fetchCandidates}>
+          <FiRefreshCw /> Refresh
+        </Button>
+      </HStack>
+
+      {loading ? (
+        <Text color="gray.500">Memuat...</Text>
+      ) : candidates.length === 0 ? (
+        <Card.Root>
+          <Card.Body>
+            <Text color="gray.500">
+              Belum ada kandidat pesanan. Klik "Ringkas Sekarang" untuk memproses chat pada tanggal tertentu.
+            </Text>
+          </Card.Body>
+        </Card.Root>
+      ) : (
+        <Stack gap={4}>
+          {candidates.map((candidate) => (
+            <Card.Root key={candidate.id}>
+              <Card.Body>
+                <Stack gap={2}>
+                  <HStack justify="space-between" align="flex-start" wrap="wrap" gap={2}>
+                    <HStack gap={2} wrap="wrap">
+                      <Heading size="sm">
+                        {candidate.checkout_name || '(Tanpa nama)'}
+                      </Heading>
+                      {renderStatus(candidate.status)}
+                      {candidate.duplicate_flag && (
+                        <Badge colorPalette="red">Kemungkinan duplikat</Badge>
+                      )}
+                      {candidate.format_source && (
+                        <Badge colorPalette="gray">{candidate.format_source}</Badge>
+                      )}
+                    </HStack>
+                    <Text fontSize="xs" color="gray.500">
+                      #{candidate.id} • {candidate.candidate_date || '-'} • {candidate.group_name || candidate.group_id || '-'}
+                      {candidate.confidence !== null && candidate.confidence !== undefined
+                        ? ` • confidence ${Number(candidate.confidence).toFixed(2)}`
+                        : ''}
+                    </Text>
+                  </HStack>
+
+                  <HStack gap={4} wrap="wrap" fontSize="sm">
+                    <Text><b>HP:</b> {candidate.phone_number || '-'}</Text>
+                    <Text><b>Qobilah:</b> {candidate.qobilah || '-'}</Text>
+                    <Text><b>Pembayaran:</b> {candidate.payment_method || '-'}</Text>
+                  </HStack>
+
+                  <Box pl={2} borderLeftWidth="2px" borderColor="gray.200">
+                    {(candidate.items || []).map((item: any) => (
+                      <Text key={item.id} fontSize="sm">
+                        {item.quantity}x {item.product?.name || item.matched_name || '(produk belum dipilih)'}
+                        {item.sku ? ` [${item.sku}]` : ''}
+                        {' → '}{item.recipient_name || '-'}
+                        {item.resolution_status === 'needs_review' && (
+                          <Badge ml={2} colorPalette="orange" size="xs">Perlu dicek</Badge>
+                        )}
+                      </Text>
+                    ))}
+                    {(candidate.items || []).length === 0 && (
+                      <Text fontSize="sm" color="red.500">Tidak ada item terdeteksi.</Text>
+                    )}
+                  </Box>
+
+                  {candidate.duplicate_flag && candidate.duplicate_reason && (
+                    <Text fontSize="sm" color="red.600">{candidate.duplicate_reason}</Text>
+                  )}
+                  {candidate.ai_notes && (
+                    <Text fontSize="sm" color="orange.700">Catatan AI: {candidate.ai_notes}</Text>
+                  )}
+                  {candidate.notes && (
+                    <Text fontSize="sm" color="gray.600">Catatan: {candidate.notes}</Text>
+                  )}
+                  {candidate.excerpt && (
+                    <Text fontSize="xs" color="gray.500" fontStyle="italic">
+                      "{candidate.excerpt}"
+                    </Text>
+                  )}
+                  {candidate.import_error && (
+                    <Text fontSize="sm" color="red.600">Error: {candidate.import_error}</Text>
+                  )}
+                  {candidate.imported_order_id && (
+                    <Text fontSize="sm">
+                      <b>Order:</b>{' '}
+                      <ChakraLink asChild color="blue.600" textDecoration="underline">
+                        <RouterLink to={`/admin/orders/${candidate.imported_order_id}`}>
+                          {candidate.imported_order?.order_number || `#${candidate.imported_order_id}`}
+                        </RouterLink>
+                      </ChakraLink>
+                      {candidate.rolled_back_at ? ' (sudah di-rollback)' : ''}
+                    </Text>
+                  )}
+
+                  <HStack gap={2} mt={2} wrap="wrap">
+                    {candidate.status !== 'imported' && (
+                      <Button size="xs" variant="outline" onClick={() => openEdit(candidate)}>
+                        <FiEdit3 /> Review / Edit
+                      </Button>
+                    )}
+                    {!['imported', 'rejected', 'duplicate', 'superseded'].includes(candidate.status) && (
+                      <Button
+                        size="xs"
+                        colorPalette="green"
+                        variant="outline"
+                        onClick={() => runAction(candidate, 'approve')}
+                      >
+                        <FiCheck /> Setujui
+                      </Button>
+                    )}
+                    {!['imported', 'rejected', 'duplicate', 'superseded'].includes(candidate.status) && (
+                      <Button size="xs" colorPalette="red" variant="outline" onClick={() => handleReject(candidate)}>
+                        <FiX /> Tolak
+                      </Button>
+                    )}
+                    {!['imported', 'rejected', 'duplicate', 'superseded'].includes(candidate.status) && (
+                      <Button
+                        size="xs"
+                        colorPalette="purple"
+                        variant="outline"
+                        onClick={() =>
+                          confirmAction(candidate, 'duplicate', 'Tandai kandidat ini sebagai duplikat?')
+                        }
+                      >
+                        <FiCopy /> Duplikat
+                      </Button>
+                    )}
+                    {!['imported', 'rejected', 'duplicate', 'superseded'].includes(candidate.status) && (
+                      <Button
+                        size="xs"
+                        colorPalette="blue"
+                        onClick={() =>
+                          confirmAction(
+                            candidate,
+                            'import',
+                            'Import kandidat ini menjadi pesanan? Stok akan dikurangi sesuai item.'
+                          )
+                        }
+                      >
+                        <FiDownload /> Import ke Pesanan
+                      </Button>
+                    )}
+                    {candidate.status === 'imported' && (
+                      <Button
+                        size="xs"
+                        colorPalette="orange"
+                        variant="outline"
+                        onClick={() =>
+                          confirmAction(
+                            candidate,
+                            'rollback',
+                            'Batalkan import? Pesanan akan dibatalkan dan stok dikembalikan.'
+                          )
+                        }
+                      >
+                        <FiRotateCcw /> Batalkan Import
+                      </Button>
+                    )}
+                  </HStack>
+                </Stack>
+              </Card.Body>
+            </Card.Root>
+          ))}
+        </Stack>
+      )}
+
+      <DialogRoot open={!!selected} onOpenChange={(e) => !e.open && setSelected(null)} size="xl">
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Review Kandidat #{selected?.id}</DialogTitle>
+          </DialogHeader>
+          <DialogBody>
+            {selected && (
+              <Stack gap={4}>
+                <HStack gap={4} wrap="wrap">
+                  <Box flex="1" minW="200px">
+                    <Text fontSize="sm" fontWeight="medium" mb={1}>Nama Pemesan</Text>
+                    <Input
+                      value={selected.checkout_name || ''}
+                      onChange={(e) => updateSelected('checkout_name', e.target.value)}
+                    />
+                  </Box>
+                  <Box flex="1" minW="200px">
+                    <Text fontSize="sm" fontWeight="medium" mb={1}>Nomor HP</Text>
+                    <Input
+                      value={selected.phone_number || ''}
+                      onChange={(e) => updateSelected('phone_number', e.target.value)}
+                      placeholder="08xxxxxxxxxx"
+                    />
+                  </Box>
+                </HStack>
+                <HStack gap={4} wrap="wrap">
+                  <Box flex="1" minW="200px">
+                    <Text fontSize="sm" fontWeight="medium" mb={1}>Qobilah</Text>
+                    <Input
+                      value={selected.qobilah || ''}
+                      onChange={(e) => updateSelected('qobilah', e.target.value)}
+                    />
+                  </Box>
+                  <Box flex="1" minW="200px">
+                    <Text fontSize="sm" fontWeight="medium" mb={1}>Metode Pembayaran</Text>
+                    <NativeSelect.Root>
+                      <NativeSelect.Field
+                        value={selected.payment_method || ''}
+                        onChange={(e) => updateSelected('payment_method', e.target.value || null)}
+                      >
+                        <option value="">-- Pilih --</option>
+                        <option value="transfer">Transfer</option>
+                        <option value="cash">Cash</option>
+                      </NativeSelect.Field>
+                    </NativeSelect.Root>
+                  </Box>
+                </HStack>
+
+                <Box>
+                  <Text fontSize="sm" fontWeight="medium" mb={1}>Catatan</Text>
+                  <Textarea
+                    rows={2}
+                    value={selected.notes || ''}
+                    onChange={(e) => updateSelected('notes', e.target.value)}
+                  />
+                </Box>
+
+                <Text fontWeight="semibold">Item Pesanan</Text>
+                {(selected.items || []).map((item: any, index: number) => {
+                  const product = products.find((p) => p.id === item.product_id);
+                  const variants = product?.variants || [];
+                  return (
+                    <Box key={item.id} p={3} borderWidth="1px" borderRadius="md">
+                      <Stack gap={2}>
+                        <HStack gap={3} wrap="wrap" align="flex-end">
+                          <Box flex="1" minW="220px">
+                            <Text fontSize="xs" fontWeight="medium" mb={1}>Produk</Text>
+                            <NativeSelect.Root size="sm">
+                              <NativeSelect.Field
+                                value={item.product_id || ''}
+                                onChange={(e) =>
+                                  updateSelectedItem(
+                                    index,
+                                    'product_id',
+                                    e.target.value ? Number(e.target.value) : null
+                                  )
+                                }
+                              >
+                                <option value="">-- Pilih Produk --</option>
+                                {products.map((p) => (
+                                  <option key={p.id} value={p.id}>{p.name}</option>
+                                ))}
+                              </NativeSelect.Field>
+                            </NativeSelect.Root>
+                            {!item.product_id && item.matched_name && (
+                              <Text fontSize="xs" color="orange.600" mt={1}>
+                                Teks AI: {item.matched_name}
+                              </Text>
+                            )}
+                          </Box>
+                          <Box w="70px">
+                            <Text fontSize="xs" fontWeight="medium" mb={1}>Qty</Text>
+                            <Input
+                              size="sm"
+                              type="number"
+                              min={1}
+                              value={item.quantity || 1}
+                              onChange={(e) =>
+                                updateSelectedItem(index, 'quantity', Number(e.target.value) || 1)
+                              }
+                            />
+                          </Box>
+                          <Box flex="1" minW="180px">
+                            <Text fontSize="xs" fontWeight="medium" mb={1}>Nama Penerima</Text>
+                            <Input
+                              size="sm"
+                              value={item.recipient_name || ''}
+                              onChange={(e) =>
+                                updateSelectedItem(index, 'recipient_name', e.target.value)
+                              }
+                            />
+                          </Box>
+                        </HStack>
+
+                        {variants.length > 0 && (
+                          <Box>
+                            <Text fontSize="xs" fontWeight="medium" mb={1}>Varian</Text>
+                            <HStack gap={4} wrap="wrap">
+                              {variants.map((variant: any) => {
+                                const checked = (item.variant_ids || []).includes(variant.id);
+                                return (
+                                  <Checkbox.Root
+                                    key={variant.id}
+                                    checked={checked}
+                                    onCheckedChange={(e) =>
+                                      toggleItemVariant(index, variant.id, !!e.checked)
+                                    }
+                                  >
+                                    <Checkbox.HiddenInput />
+                                    <Checkbox.Control><Checkbox.Indicator /></Checkbox.Control>
+                                    <Checkbox.Label fontSize="sm">{variant.name}</Checkbox.Label>
+                                  </Checkbox.Root>
+                                );
+                              })}
+                            </HStack>
+                          </Box>
+                        )}
+                        {item.sku && (
+                          <Text fontSize="xs" color="gray.500">SKU terdeteksi: {item.sku}</Text>
+                        )}
+                      </Stack>
+                    </Box>
+                  );
+                })}
+
+                {selected.duplicate_flag && (
+                  <Text fontSize="sm" color="red.600">{selected.duplicate_reason}</Text>
+                )}
+                {selected.ai_notes && (
+                  <Text fontSize="sm" color="orange.700">Catatan AI: {selected.ai_notes}</Text>
+                )}
+              </Stack>
+            )}
+          </DialogBody>
+          <DialogFooter>
+            <DialogActionTrigger asChild>
+              <Button variant="outline">Tutup</Button>
+            </DialogActionTrigger>
+            <Button colorPalette="blue" onClick={handleSaveSelected} loading={saving}>
+              Simpan Perubahan
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </DialogRoot>
+    </Box>
+  );
+};
+
+export default AdminChatOrders;

@@ -74,6 +74,47 @@ npm run dev
 *   **Admin Login:** (Check `DatabaseSeeder.php` for default credentials, usually `admin@example.com` / `password`)
 *   **Guest Checkout:** Visit the storefront, add items to cart, and proceed to checkout.
 
+## 💬 Integrasi Wablas & AI (Pesanan dari Chat)
+
+Fitur ini menerima pesan grup WhatsApp lewat webhook Wablas, merangkumnya harian dengan Gemini, lalu admin mereview hasilnya sebelum diimport menjadi pesanan.
+
+### Konfigurasi
+
+1. Jalankan migrasi baru. Untuk shared hosting tanpa SSH (cPanel), import file SQL berikut lewat **phpMyAdmin → Import**:
+   `backend/database/manual/2026_12_14_wablas_ai_integration.sql`
+   (atau `php artisan migrate --force` bila tersedia CLI).
+2. Buka **Admin → Pengaturan → Integrasi Wablas & AI**.
+3. Isi **Token** dan **Secret Key** perangkat Wablas (menu Device → Settings di dashboard Wablas).
+4. Klik **Test Koneksi Wablas**, lalu **Daftarkan Webhook** (atau salin Webhook URL ke menu Device → Setting → Webhook URL for Inbound Message) dan pastikan opsi **Get Incoming Message** aktif.
+5. Buat API key gratis di [Google AI Studio](https://aistudio.google.com), tempel di field **API Key Gemini**, lalu klik **Test Koneksi Gemini**.
+6. Pilih **produk yang dipantau**, isi alias bila perlu, aktifkan integrasi, lalu simpan.
+7. Saat pesan grup pertama masuk, grup akan muncul di daftar **Grup WhatsApp Terdeteksi**; aktifkan grup yang ingin dipantau.
+
+### Cron di shared hosting (cPanel, tanpa SSH)
+
+Tambahkan **Cron Job** di cPanel yang memanggil scheduler Laravel setiap menit. Gunakan path absolut PHP sesuai versi di cPanel (mis. `/usr/local/bin/php`, `/opt/cpanel/ea-php82/root/usr/bin/php`, atau cek di **MultiPHP Manager**):
+
+```bash
+/usr/local/bin/php /home/USERNAME/public_html/backend/artisan schedule:run >> /dev/null 2>&1
+```
+
+Catatan: cron job tetap bisa menjalankan `artisan` meski tanpa akses SSH/terminal. Untuk migrasi, gunakan file SQL manual di atas via phpMyAdmin.
+
+Scheduler akan menjalankan `wablas:summarize` pada jam yang diatur di menu Pengaturan (default 23:55, timezone Asia/Jakarta). Ringkasan juga bisa dipicu manual lewat tombol **Ringkas Sekarang** di halaman **Admin → Pesanan Chat**.
+
+Perintah manual (hanya jika CLI tersedia):
+
+```bash
+php artisan wablas:summarize --date=2026-12-14 --group=GROUP_ID --force
+```
+
+### Alur & Keamanan
+
+- Webhook publik: `POST /api/webhooks/wablas/{secret}` (secret otomatis dibuat dan diverifikasi server).
+- Nomor HP (dan opsional nama/qobilah) disamarkan menjadi token sebelum dikirim ke Gemini, lalu dikembalikan di server saat hasil disimpan.
+- Hasil AI masuk sebagai **kandidat pesanan** berstatus `needs_review`; admin dapat mengedit, menyetujui, menolak, menandai duplikat, mengimport, atau membatalkan import (stok dikembalikan).
+- Import pesanan menghitung ulang harga dari katalog server, memvalidasi/mengurangi stok SKU, memperbarui member data pool, dan seluruh proses berjalan dalam transaksi database.
+
 ## 📂 Project Structure
 
 ```

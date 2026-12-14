@@ -37,6 +37,9 @@ Route::post('/checkout', [CheckoutController::class, 'store']);
 Route::post('/coupons/check', [\App\Http\Controllers\Api\CouponController::class, 'check']);
 Route::get('/settings', [\App\Http\Controllers\SettingController::class, 'index']);
 
+// Wablas inbound webhook (secret is part of the URL)
+Route::post('/webhooks/wablas/{secret}', [\App\Http\Controllers\Api\WablasWebhookController::class, 'handle']);
+
 // Admin Auth
 Route::post('/admin/login', [\App\Http\Controllers\Api\AuthController::class, 'login']);
 
@@ -71,6 +74,34 @@ Route::middleware('auth:sanctum')->prefix('admin')->group(function () {
     Route::get('/reports/finance', [\App\Http\Controllers\Api\Admin\FinancialReportController::class, 'index']);
 
     Route::post('/settings', [\App\Http\Controllers\SettingController::class, 'update']);
+
+    // Integration Settings (Wablas & AI)
+    Route::middleware('permission:manage settings')->prefix('integration-settings')->group(function () {
+        Route::get('/', [\App\Http\Controllers\Api\Admin\IntegrationSettingController::class, 'index']);
+        Route::post('/', [\App\Http\Controllers\Api\Admin\IntegrationSettingController::class, 'update']);
+        Route::post('/test-wablas', [\App\Http\Controllers\Api\Admin\IntegrationSettingController::class, 'testWablas']);
+        Route::post('/test-gemini', [\App\Http\Controllers\Api\Admin\IntegrationSettingController::class, 'testGemini']);
+        Route::post('/register-webhook', [\App\Http\Controllers\Api\Admin\IntegrationSettingController::class, 'registerWebhook']);
+    });
+
+    // Wablas groups, manual summary trigger & runs
+    Route::middleware('permission:manage settings')->prefix('wablas')->group(function () {
+        Route::get('/groups', [\App\Http\Controllers\Api\Admin\WablasGroupController::class, 'index']);
+        Route::put('/groups/{id}', [\App\Http\Controllers\Api\Admin\WablasGroupController::class, 'update']);
+        Route::post('/summarize', [\App\Http\Controllers\Api\Admin\WablasGroupController::class, 'summarize']);
+        Route::get('/runs', [\App\Http\Controllers\Api\Admin\WablasGroupController::class, 'runs']);
+    });
+
+    // Chat order candidates review & import
+    Route::middleware('permission:manage orders')->prefix('wa-order-candidates')->group(function () {
+        Route::get('/', [\App\Http\Controllers\Api\Admin\WaOrderCandidateController::class, 'index']);
+        Route::put('/{candidate}', [\App\Http\Controllers\Api\Admin\WaOrderCandidateController::class, 'update']);
+        Route::post('/{candidate}/approve', [\App\Http\Controllers\Api\Admin\WaOrderCandidateController::class, 'approve']);
+        Route::post('/{candidate}/reject', [\App\Http\Controllers\Api\Admin\WaOrderCandidateController::class, 'reject']);
+        Route::post('/{candidate}/duplicate', [\App\Http\Controllers\Api\Admin\WaOrderCandidateController::class, 'markDuplicate']);
+        Route::post('/{candidate}/import', [\App\Http\Controllers\Api\Admin\WaOrderCandidateController::class, 'import']);
+        Route::post('/{candidate}/rollback', [\App\Http\Controllers\Api\Admin\WaOrderCandidateController::class, 'rollback']);
+    });
 
     // User Management
     Route::middleware(['permission:manage users'])->group(function () {

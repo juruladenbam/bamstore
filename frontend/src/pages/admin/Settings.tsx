@@ -16,6 +16,7 @@ import {
 import { FiPlus, FiTrash2, FiSave } from 'react-icons/fi';
 import { toaster } from '../../components/ui/toaster';
 import client from '../../api/client';
+import WablasIntegrationSettings from '../../components/admin/WablasIntegrationSettings';
 
 interface PaymentMethod {
   bankName: string;
@@ -96,6 +97,7 @@ const Settings: React.FC = () => {
     <Box>
       <Heading mb={6}>Pengaturan Toko</Heading>
 
+      <Stack gap={6}>
       <Card.Root>
         <Card.Body>
           <Stack gap={4}>
@@ -189,6 +191,9 @@ const Settings: React.FC = () => {
             </Button>
         </Card.Footer>
       </Card.Root>
+
+      <WablasIntegrationSettings />
+      </Stack>
     </Box>
   );
 };
