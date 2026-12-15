@@ -69,6 +69,21 @@ npm run dev
 ```
 *The frontend will run at `http://localhost:5173`*
 
+### 3. Deploy ke Shared Hosting (cPanel, tanpa SSH)
+
+Setiap selesai update kode (git pull di cPanel Git Version Control atau upload manual), **bersihkan cache bootstrap backend**. File cache yang basi bisa membuat service provider package (mis. Spatie Permission) tidak ter-boot walaupun kode `vendor/` sudah benar.
+
+Via **File Manager**, buka `backend/bootstrap/cache/` lalu hapus semua file `.php` (`config.php`, `routes-*.php`, `packages.php`, `services.php`) — biarkan `.gitignore`. Laravel akan membuat ulang otomatis.
+
+Atau via **Cron Job sekali jalan** (pakai path PHP yang sama dengan cron scheduler):
+
+```bash
+/usr/local/bin/php /home/USERNAME/public_html/backend/artisan optimize:clear
+/usr/local/bin/php /home/USERNAME/public_html/backend/artisan package:discover --ansi
+```
+
+Jalankan sekali, lalu hapus cron tersebut. Jika `composer.lock` berubah, jalankan juga `composer install` (atau unggah ulang folder `vendor/`) sebelum membersihkan cache.
+
 ## 🧪 Testing
 
 *   **Admin Login:** (Check `DatabaseSeeder.php` for default credentials, usually `admin@example.com` / `password`)

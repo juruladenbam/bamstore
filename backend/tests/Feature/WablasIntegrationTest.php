@@ -58,6 +58,15 @@ class WablasIntegrationTest extends TestCase
         return $settings->all()['wablas_webhook_secret'];
     }
 
+    public function test_gate_permission_checks_pass_for_admin(): void
+    {
+        // Middleware `permission:*` checks permissions through the Gate (canAny),
+        // not just hasPermissionTo(), so verify the Gate path too.
+        $this->assertTrue($this->admin->hasPermissionTo('manage settings'));
+        $this->assertTrue($this->admin->can('manage settings'));
+        $this->assertTrue($this->admin->can('manage orders'));
+    }
+
     public function test_settings_endpoint_masks_secrets(): void
     {
         $product = Product::factory()->create();
