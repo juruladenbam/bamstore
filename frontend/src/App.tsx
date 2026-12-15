@@ -23,6 +23,7 @@ import VendorReport from './pages/admin/VendorReport';
 import FinancialReport from './pages/admin/FinancialReport';
 import Settings from './pages/admin/Settings';
 import AdminChatOrders from './pages/admin/AdminChatOrders';
+import AdminChatSummaries from './pages/admin/AdminChatSummaries';
 import Notifications from './pages/admin/Notifications';
 import AdminUserList from './pages/admin/AdminUserList';
 import UserForm from './pages/admin/UserForm';
@@ -67,6 +68,7 @@ function App() {
             <Route path="orders" element={<AdminOrderList />} />
             <Route path="orders/:id" element={<AdminOrderDetail />} />
             <Route path="chat-orders" element={<AdminChatOrders />} />
+            <Route path="chat-summaries" element={<AdminChatSummaries />} />
             <Route path="vendors" element={<AdminVendorList />} />
             <Route path="vendors/new" element={<VendorForm />} />
             <Route path="vendors/:id/edit" element={<VendorForm />} />

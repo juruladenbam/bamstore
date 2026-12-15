@@ -12,6 +12,10 @@ class WaSummaryRun extends Model
         'group_id',
         'status',
         'trigger',
+        'summary',
+        'conversation_summary',
+        'order_summary',
+        'topics',
         'ai_provider',
         'ai_model',
         'prompt_version',
@@ -25,6 +29,7 @@ class WaSummaryRun extends Model
 
     protected $casts = [
         'summary_date' => 'date',
+        'topics' => 'array',
         'token_usage' => 'array',
         'started_at' => 'datetime',
         'finished_at' => 'datetime',

@@ -289,6 +289,72 @@ class WablasIntegrationTest extends TestCase
         $this->assertSame('ready', $candidate->items[0]->resolution_status);
     }
 
+    public function test_summarize_saves_conversation_summary_even_without_orders_or_products(): void
+    {
+        $this->configureIntegration([]);
+        WaMonitoredGroup::create([
+            'group_id' => 'G2',
+            'name' => 'Grup Umum',
+            'is_active' => true,
+        ]);
+
+        WaMessage::create([
+            'wablas_message_id' => 'M-GEN-1',
+            'group_id' => 'G2',
+            'group_name' => 'Grup Umum',
+            'sender_phone' => '6281111111111',
+            'sender_name' => 'Siti',
+            'message_type' => 'text',
+            'body' => 'Selamat pagi semua, besok acara kumpul jam 8 ya',
+            'is_from_me' => false,
+            'sent_at' => Carbon::parse('2026-12-14 09:00:00', 'Asia/Jakarta')->utc(),
+            'raw_payload' => '{}',
+        ]);
+
+        $aiResponse = [
+            'summary' => 'Grup membahas jadwal kumpul acara besok pagi.',
+            'conversation_summary' => 'Anggota mengingatkan acara kumpul besok jam 8 pagi.',
+            'order_summary' => '',
+            'topics' => ['acara', 'jadwal'],
+            'orders' => [],
+        ];
+
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response([
+                'candidates' => [[
+                    'content' => ['parts' => [['text' => json_encode($aiResponse)]]],
+                ]],
+                'usageMetadata' => ['promptTokenCount' => 80, 'candidatesTokenCount' => 40],
+            ], 200),
+        ]);
+
+        $exitCode = \Illuminate\Support\Facades\Artisan::call('wablas:summarize', [
+            '--date' => '2026-12-14',
+            '--group' => 'G2',
+            '--force' => true,
+        ]);
+        $this->assertSame(0, $exitCode, \Illuminate\Support\Facades\Artisan::output());
+
+        // Non-order conversation message is still sent to AI (no keyword prefilter).
+        Http::assertSent(function ($request) {
+            return str_contains($request->body(), 'besok acara kumpul jam 8');
+        });
+
+        $this->assertDatabaseHas('wa_summary_runs', [
+            'group_id' => 'G2',
+            'status' => 'completed',
+            'message_count' => 1,
+            'summary' => 'Grup membahas jadwal kumpul acara besok pagi.',
+            'conversation_summary' => 'Anggota mengingatkan acara kumpul besok jam 8 pagi.',
+        ]);
+        $this->assertDatabaseCount('wa_order_candidates', 0);
+
+        $response = $this->getJson('/api/admin/chat-summaries');
+        $response->assertOk()
+            ->assertJsonPath('runs.0.group_id', 'G2')
+            ->assertJsonPath('runs.0.summary', 'Grup membahas jadwal kumpul acara besok pagi.');
+    }
+
     public function test_import_creates_order_and_rollback_restores_stock(): void
     {
         $product = Product::factory()->create(['base_price' => 50000, 'is_active' => true]);

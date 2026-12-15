@@ -111,9 +111,6 @@ class ChatOrderSummarizer
         }
 
         $monitored = $this->resolveMonitoredProducts($group, $settings);
-        if (empty($monitored)) {
-            throw new \RuntimeException('Belum ada produk yang dipantau');
-        }
 
         $start = Carbon::parse($date->toDateString(), $tz)->startOfDay()->utc();
         $end = Carbon::parse($date->toDateString(), $tz)->endOfDay()->utc();
@@ -135,28 +132,12 @@ class ChatOrderSummarizer
             return $run->fresh();
         }
 
-        $products = Product::with(['variants', 'skus'])
-            ->whereIn('id', $monitored)
-            ->get();
-
-        if ($products->isEmpty()) {
-            throw new \RuntimeException('Produk yang dipantau tidak ditemukan');
-        }
+        $products = empty($monitored)
+            ? collect()
+            : Product::with(['variants', 'skus'])->whereIn('id', $monitored)->get();
 
         $aliasesByProduct = $this->aliasesByProduct($settings, $group);
-        $keywords = $this->buildKeywords($products, $aliasesByProduct);
-
-        $selectedMessages = $this->selectRelevantMessages($messages, $keywords);
-
-        if ($selectedMessages->isEmpty()) {
-            $run->update([
-                'status' => 'completed',
-                'message_count' => 0,
-                'finished_at' => now(),
-            ]);
-
-            return $run->fresh();
-        }
+        $selectedMessages = $messages;
 
         $redactPhone = (bool) $settings['ai_redact_phone'];
         $redactName = (bool) $settings['ai_redact_name'];
@@ -241,37 +222,99 @@ class ChatOrderSummarizer
         })->values()->all();
 
         $systemPrompt = $this->buildSystemPrompt($settings);
-        $userPrompt = $this->buildUserPrompt(
-            $group,
-            $date,
-            $tz,
-            $lines,
-            $catalog,
-            (string) ($settings['wablas_message_template'] ?? '')
-        );
-
         $client = new GeminiClient($apiKey, $settings['ai_model'] ?: 'gemini-3.8-flash');
-        $result = $client->generateJson($systemPrompt, $userPrompt, self::responseSchema());
 
-        $data = $result['data'];
+        $chunks = $this->chunkTranscriptLines($lines);
+        $tokenUsage = [];
+        $finalData = [];
+
+        if (count($chunks) === 1) {
+            $userPrompt = $this->buildUserPrompt(
+                $group,
+                $date,
+                $tz,
+                $chunks[0],
+                $catalog
+            );
+            $result = $client->generateJson($systemPrompt, $userPrompt, self::responseSchema());
+            $finalData = $result['data'];
+            $tokenUsage = $this->mergeTokenUsage($tokenUsage, $result['usage'] ?? []);
+        } else {
+            $chunkSummaries = [];
+            $ordersFromChunks = [];
+            $totalChunks = count($chunks);
+
+            foreach ($chunks as $index => $chunkLines) {
+                $userPrompt = $this->buildUserPrompt(
+                    $group,
+                    $date,
+                    $tz,
+                    $chunkLines,
+                    $catalog,
+                    'Bagian ' . ($index + 1) . ' dari ' . $totalChunks
+                );
+                $result = $client->generateJson($systemPrompt, $userPrompt, self::responseSchema());
+                $chunkData = $result['data'];
+                $tokenUsage = $this->mergeTokenUsage($tokenUsage, $result['usage'] ?? []);
+
+                foreach ((array) ($chunkData['orders'] ?? []) as $order) {
+                    if (is_array($order)) {
+                        $ordersFromChunks[] = $order;
+                    }
+                }
+
+                $chunkSummaries[] = [
+                    'summary' => $chunkData['summary'] ?? '',
+                    'conversation_summary' => $chunkData['conversation_summary'] ?? '',
+                    'order_summary' => $chunkData['order_summary'] ?? '',
+                    'topics' => $chunkData['topics'] ?? [],
+                ];
+            }
+
+            $mergePrompt = "Berikut ringkasan per bagian dari chat grup tanggal {$date->toDateString()}:\n"
+                . json_encode($chunkSummaries, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT)
+                . "\n\nGabungkan menjadi satu summary, conversation_summary (obrolan umum non-pesanan), "
+                . "order_summary (pembahasan seputar pesanan), dan topics yang unik. Jangan menambah fakta baru.";
+
+            $mergeResult = $client->generateJson(
+                'Kamu adalah asisten perangkum percakapan grup WhatsApp berbahasa Indonesia. Kembalikan hanya JSON sesuai skema.',
+                $mergePrompt,
+                self::summaryOnlySchema()
+            );
+            $finalData = $mergeResult['data'];
+            $finalData['orders'] = $ordersFromChunks;
+            $tokenUsage = $this->mergeTokenUsage($tokenUsage, $mergeResult['usage'] ?? []);
+        }
+
+        $data = is_array($finalData) ? $finalData : [];
         $rawOrders = is_array($data['orders'] ?? null) ? $data['orders'] : [];
 
         $allowedProductIds = $products->pluck('id')->all();
         $productsById = $products->keyBy('id');
 
-        $created = 0;
         foreach ($rawOrders as $rawOrder) {
             if (!is_array($rawOrder)) {
                 continue;
             }
             $this->createCandidate($run, $group, $date, $rawOrder, $redactor, $allowedProductIds, $productsById);
-            $created++;
         }
+
+        $topics = is_array($data['topics'] ?? null)
+            ? array_values(array_filter(array_map(function ($topic) use ($redactor) {
+                $text = trim((string) $redactor->rehydrate($topic));
+
+                return $text === '' ? null : $text;
+            }, $data['topics'])))
+            : [];
 
         $run->update([
             'status' => 'completed',
+            'summary' => $this->nullableString($redactor->rehydrate($data['summary'] ?? null)),
+            'conversation_summary' => $this->nullableString($redactor->rehydrate($data['conversation_summary'] ?? null)),
+            'order_summary' => $this->nullableString($redactor->rehydrate($data['order_summary'] ?? null)),
+            'topics' => $topics,
             'message_count' => $selectedMessages->count(),
-            'token_usage' => $result['usage'] ?? null,
+            'token_usage' => $tokenUsage ?: null,
             'redaction_map' => Crypt::encryptString(json_encode($redactor->getMap(), JSON_UNESCAPED_UNICODE)),
             'finished_at' => now(),
         ]);
@@ -662,14 +705,20 @@ class ChatOrderSummarizer
         $template = trim((string) ($settings['wablas_message_template'] ?? ''));
 
         $prompt = <<<PROMPT
-Kamu adalah asisten ekstraksi pesanan merchandise dari chat grup WhatsApp berbahasa Indonesia.
+Kamu adalah asisten perangkum percakapan grup WhatsApp berbahasa Indonesia.
 
-Tugasmu: temukan pesan yang berisi pemesanan produk yang dipantau, lalu ubah menjadi data pesanan terstruktur sesuai skema JSON.
+Tugasmu ada dua:
+1. MERANGKUM seluruh percakapan pada tanggal tersebut, apa pun topiknya:
+   - summary: ringkasan menyeluruh secara singkat.
+   - conversation_summary: hal yang dibicarakan di luar pemesanan (info acara, tanya jawab, obrolan umum, dll).
+   - order_summary: hal yang berkaitan dengan pemesanan, pembayaran, pengiriman, atau produk.
+   - topics: daftar topik singkat.
+2. MENGEKSTRAK kandidat pesanan HANYA bila ada niat atau format pemesanan yang jelas, baik dari template resmi maupun ditulis bebas. Jika tidak ada pesanan, kembalikan orders: [] — jangan memaksakan data terstruktur dari obrolan biasa.
 
 Aturan penting:
 - Kembalikan HANYA JSON sesuai skema, tanpa penjelasan di luar JSON.
-- Produk HARUS dipilih dari katalog yang diberikan. Gunakan product_id, sku, dan variant_ids yang ada di katalog.
-- Jika produk tidak cocok dengan katalog, isi product_id = null, sku = null, matched_name dengan nama yang disebut pemesan.
+- Produk pesanan HARUS dipilih dari katalog yang diberikan bila tersedia. Gunakan product_id, sku, dan variant_ids yang ada di katalog.
+- Jika katalog kosong atau produk tidak cocok, isi product_id = null, sku = null, matched_name dengan nama yang disebut pemesan.
 - Harga final dan total akan dihitung sistem; field price_hint hanya perkiraan bila disebut di chat.
 - Jangan mengarang data. Jika nama, nomor HP, qobilah, atau jumlah tidak disebut, biarkan null.
 - Nomor HP dan nama yang disamarkan muncul sebagai token seperti [[PHONE_1]] atau [[NAME_1]]. Salin token tersebut apa adanya pada field terkait. Jangan membuat token baru.
@@ -694,17 +743,18 @@ PROMPT;
         string $tz,
         array $lines,
         array $catalog,
-        string $template
+        ?string $partLabel = null
     ): string {
         $groupName = $group?->name ?: ($group?->group_id ?: '-');
         $dateString = $date->toDateString();
         $transcript = implode("\n", $lines);
         $catalogJson = json_encode($catalog, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+        $partInfo = $partLabel ? "\nBagian: {$partLabel}" : '';
 
-        return "Grup: {$groupName}\nTanggal: {$dateString} (timezone {$tz})\n\n"
+        return "Grup: {$groupName}\nTanggal: {$dateString} (timezone {$tz}){$partInfo}\n\n"
             . "Katalog produk yang dipantau (JSON):\n{$catalogJson}\n\n"
             . "Transkrip chat:\n{$transcript}\n\n"
-            . "Ekstrak semua pesanan merchandise dari transkrip di atas. Kembalikan JSON sesuai skema.";
+            . "Rangkum seluruh percakapan di atas (conversation_summary untuk obrolan umum, order_summary untuk pembahasan pesanan, summary ringkasan keseluruhan, topics daftar topik) dan ekstrak pesanan bila ada. Kembalikan JSON sesuai skema.";
     }
 
     public static function responseSchema(): array
@@ -713,6 +763,12 @@ PROMPT;
             'type' => 'OBJECT',
             'properties' => [
                 'summary' => ['type' => 'STRING'],
+                'conversation_summary' => ['type' => 'STRING', 'nullable' => true],
+                'order_summary' => ['type' => 'STRING', 'nullable' => true],
+                'topics' => [
+                    'type' => 'ARRAY',
+                    'items' => ['type' => 'STRING'],
+                ],
                 'orders' => [
                     'type' => 'ARRAY',
                     'items' => [
@@ -769,8 +825,71 @@ PROMPT;
                     ],
                 ],
             ],
-            'required' => ['orders'],
+            'required' => ['summary', 'orders'],
         ];
+    }
+
+    public static function summaryOnlySchema(): array
+    {
+        return [
+            'type' => 'OBJECT',
+            'properties' => [
+                'summary' => ['type' => 'STRING'],
+                'conversation_summary' => ['type' => 'STRING', 'nullable' => true],
+                'order_summary' => ['type' => 'STRING', 'nullable' => true],
+                'topics' => [
+                    'type' => 'ARRAY',
+                    'items' => ['type' => 'STRING'],
+                ],
+            ],
+            'required' => ['summary'],
+        ];
+    }
+
+    /**
+     * @param array<int,string> $lines
+     * @return array<int,array<int,string>>
+     */
+    private function chunkTranscriptLines(array $lines): array
+    {
+        $totalChars = array_sum(array_map('mb_strlen', $lines));
+        if (count($lines) <= 250 && $totalChars <= 45000) {
+            return [$lines];
+        }
+
+        $chunks = [];
+        $current = [];
+        $currentChars = 0;
+
+        foreach ($lines as $line) {
+            $len = mb_strlen($line) + 1;
+            if (!empty($current) && (count($current) >= 150 || $currentChars + $len > 30000)) {
+                $chunks[] = $current;
+                $current = [];
+                $currentChars = 0;
+            }
+            $current[] = $line;
+            $currentChars += $len;
+        }
+
+        if (!empty($current)) {
+            $chunks[] = $current;
+        }
+
+        return $chunks ?: [[]];
+    }
+
+    private function mergeTokenUsage(array $total, array $usage): array
+    {
+        foreach ($usage as $key => $value) {
+            if (is_numeric($value)) {
+                $total[$key] = ($total[$key] ?? 0) + $value;
+            } else {
+                $total[$key] = $value;
+            }
+        }
+
+        return $total;
     }
 
     private function nullableString(mixed $value): ?string

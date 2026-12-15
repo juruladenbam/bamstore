@@ -103,6 +103,11 @@ Route::middleware('auth:sanctum')->prefix('admin')->group(function () {
         Route::post('/{candidate}/rollback', [\App\Http\Controllers\Api\Admin\WaOrderCandidateController::class, 'rollback']);
     });
 
+    // Chat summaries (daily conversation summaries)
+    Route::middleware('permission:manage orders')->prefix('chat-summaries')->group(function () {
+        Route::get('/', [\App\Http\Controllers\Api\Admin\WaChatSummaryController::class, 'index']);
+    });
+
     // User Management
     Route::middleware(['permission:manage users'])->group(function () {
         Route::apiResource('users', \App\Http\Controllers\Api\Admin\UserController::class);

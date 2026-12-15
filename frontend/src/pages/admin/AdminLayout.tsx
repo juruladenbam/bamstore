@@ -37,7 +37,8 @@ import {
   FiPieChart,
   FiMenu,
   FiX,
-  FiMessageSquare
+  FiMessageSquare,
+  FiBookOpen
 } from 'react-icons/fi';
 import { toaster }                                from '../../components/ui/toaster';
 import {
@@ -374,6 +375,7 @@ const AdminLayout: React.FC = () => {
             )}
             <NavItem to="/admin/orders" icon={FiList}>Pesanan</NavItem>
             <NavItem to="/admin/chat-orders" icon={FiMessageSquare}>Pesanan Chat</NavItem>
+            <NavItem to="/admin/chat-summaries" icon={FiBookOpen}>Ringkasan Chat</NavItem>
             <NavItem to="/admin/products" icon={FiBox}>Produk</NavItem>
             <NavItem to="/admin/categories" icon={FiGrid}>Kategori</NavItem>
             <NavItem to="/admin/vendors" icon={FiUsers}>Vendor</NavItem>

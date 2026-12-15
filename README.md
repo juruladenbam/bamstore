@@ -96,7 +96,8 @@ Fitur ini menerima pesan grup WhatsApp lewat webhook Wablas, merangkumnya harian
 ### Konfigurasi
 
 1. Jalankan migrasi baru. Untuk shared hosting tanpa SSH (cPanel), import file SQL berikut lewat **phpMyAdmin → Import**:
-   `backend/database/manual/2026_12_14_wablas_ai_integration.sql`
+   - `backend/database/manual/2026_12_14_wablas_ai_integration.sql` (tabel integrasi & Wablas)
+   - `backend/database/manual/2026_12_15_add_summary_fields_to_wa_summary_runs.sql` (kolom ringkasan percakapan)
    (atau `php artisan migrate --force` bila tersedia CLI).
 2. Buka **Admin → Pengaturan → Integrasi Wablas & AI**.
 3. Isi **Token** dan **Secret Key** perangkat Wablas (menu Device → Settings di dashboard Wablas).
@@ -126,6 +127,8 @@ php artisan wablas:summarize --date=2026-12-14 --group=GROUP_ID --force
 ### Alur & Keamanan
 
 - Webhook publik: `POST /api/webhooks/wablas/{secret}` (secret otomatis dibuat dan diverifikasi server).
+- Setiap ringkasan harian merangkum **seluruh percakapan grup** (tanpa prefilter keyword) dan memisahkan **Percakapan Umum** vs **Pesanan**; hasil bisa dilihat di menu **Admin → Ringkasan Chat**.
+- Pesan yang tidak mengikuti template tidak dipaksa menjadi data terstruktur; kandidat pesanan hanya dibuat bila ada niat/format pemesanan yang jelas.
 - Nomor HP (dan opsional nama/qobilah) disamarkan menjadi token sebelum dikirim ke Gemini, lalu dikembalikan di server saat hasil disimpan.
 - Hasil AI masuk sebagai **kandidat pesanan** berstatus `needs_review`; admin dapat mengedit, menyetujui, menolak, menandai duplikat, mengimport, atau membatalkan import (stok dikembalikan).
 - Import pesanan menghitung ulang harga dari katalog server, memvalidasi/mengurangi stok SKU, memperbarui member data pool, dan seluruh proses berjalan dalam transaksi database.
