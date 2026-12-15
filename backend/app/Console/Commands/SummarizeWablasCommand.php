@@ -21,6 +21,8 @@ class SummarizeWablasCommand extends Command
 
     public function handle(ChatOrderSummarizer $summarizer, IntegrationSettingsService $settings): int
     {
+        @set_time_limit(0);
+
         $allSettings = $settings->all();
         $tz = $allSettings['ai_timezone'] ?: 'Asia/Jakarta';
         $now = Carbon::now($tz);

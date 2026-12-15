@@ -853,7 +853,7 @@ PROMPT;
     private function chunkTranscriptLines(array $lines): array
     {
         $totalChars = array_sum(array_map('mb_strlen', $lines));
-        if (count($lines) <= 250 && $totalChars <= 45000) {
+        if (count($lines) <= 120 && $totalChars <= 22000) {
             return [$lines];
         }
 
@@ -863,7 +863,7 @@ PROMPT;
 
         foreach ($lines as $line) {
             $len = mb_strlen($line) + 1;
-            if (!empty($current) && (count($current) >= 150 || $currentChars + $len > 30000)) {
+            if (!empty($current) && (count($current) >= 80 || $currentChars + $len > 15000)) {
                 $chunks[] = $current;
                 $current = [];
                 $currentChars = 0;

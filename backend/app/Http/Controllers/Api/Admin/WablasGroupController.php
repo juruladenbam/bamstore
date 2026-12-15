@@ -93,7 +93,7 @@ class WablasGroupController extends Controller
             ], 422);
         }
 
-        @set_time_limit(180);
+        @set_time_limit(300);
         $force = (bool) ($validated['force'] ?? true);
         $runs = [];
 
