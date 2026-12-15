@@ -13,9 +13,16 @@ import {
   Stack,
   Text,
 } from '@chakra-ui/react';
-import { FiRefreshCw, FiEdit3 } from 'react-icons/fi';
+import { FiRefreshCw, FiPlay, FiEdit3, FiSettings } from 'react-icons/fi';
 import client from '../../api/client';
 import { toaster } from '../../components/ui/toaster';
+
+interface AdminChatSummariesProps {
+  embedded?: boolean;
+  onReviewCandidate?: (candidateId: number) => void;
+  onSummarized?: () => void;
+  onGoToSettings?: () => void;
+}
 
 const STATUS_COLORS: Record<string, string> = {
   pending: 'gray',
@@ -34,10 +41,23 @@ const CANDIDATE_COLORS: Record<string, string> = {
   superseded: 'gray',
 };
 
-const AdminChatSummaries: React.FC = () => {
+const todayString = () => {
+  const d = new Date();
+  const offset = d.getTimezoneOffset();
+  return new Date(d.getTime() - offset * 60000).toISOString().split('T')[0];
+};
+
+const AdminChatSummaries: React.FC<AdminChatSummariesProps> = ({
+  embedded = false,
+  onReviewCandidate,
+  onSummarized,
+  onGoToSettings,
+}) => {
   const [runs, setRuns] = useState<any[]>([]);
   const [groups, setGroups] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [summarizing, setSummarizing] = useState(false);
+  const [summaryDate, setSummaryDate] = useState(todayString());
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [groupId, setGroupId] = useState('');
@@ -69,57 +89,124 @@ const AdminChatSummaries: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dateFrom, dateTo, groupId]);
 
+  const handleSummarize = async () => {
+    setSummarizing(true);
+    try {
+      const res = await client.post('/admin/wablas/summarize', {
+        date: summaryDate,
+        force: true,
+      });
+      if (res.data?.success) {
+        toaster.create({ title: 'Ringkasan selesai diproses', type: 'success' });
+      } else {
+        const err = (res.data?.runs || []).map((r: any) => r.error).filter(Boolean).join('; ');
+        toaster.create({
+          title: 'Ringkasan gagal sebagian',
+          description: err || res.data?.message,
+          type: 'warning',
+        });
+      }
+      fetchSummaries();
+      onSummarized?.();
+    } catch (error: any) {
+      toaster.create({
+        title: 'Gagal memproses ringkasan',
+        description: error?.response?.data?.message || 'Terjadi kesalahan',
+        type: 'error',
+      });
+    } finally {
+      setSummarizing(false);
+    }
+  };
+
   return (
     <Box>
-      <HStack justify="space-between" align="flex-start" mb={6} wrap="wrap" gap={4}>
-        <Box>
-          <Heading>Ringkasan Chat</Heading>
-          <Text color="gray.500" fontSize="sm">
-            Ringkasan harian seluruh percakapan grup, dipisahkan antara obrolan umum dan pembahasan pesanan.
-          </Text>
-        </Box>
-        <HStack gap={2} wrap="wrap">
-          <Button variant="outline" onClick={fetchSummaries}>
-            <FiRefreshCw /> Refresh
-          </Button>
-          <Button asChild colorPalette="blue" variant="outline">
-            <RouterLink to="/admin/chat-orders">
-              <FiEdit3 /> Pesanan Chat
-            </RouterLink>
-          </Button>
+      {!embedded && (
+        <HStack justify="space-between" align="flex-start" mb={6} wrap="wrap" gap={4}>
+          <Box>
+            <Heading>Ringkasan Chat</Heading>
+            <Text color="gray.500" fontSize="sm">
+              Ringkasan harian seluruh percakapan grup, dipisahkan antara obrolan umum dan pembahasan pesanan.
+            </Text>
+          </Box>
         </HStack>
-      </HStack>
+      )}
 
-      <HStack gap={3} mb={4} wrap="wrap" align="flex-end">
-        <Box>
-          <Text fontSize="xs" mb={1} fontWeight="medium">Dari Tanggal</Text>
-          <Input type="date" size="sm" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
-        </Box>
-        <Box>
-          <Text fontSize="xs" mb={1} fontWeight="medium">Sampai Tanggal</Text>
-          <Input type="date" size="sm" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
-        </Box>
-        <Box minW="240px">
-          <Text fontSize="xs" mb={1} fontWeight="medium">Grup</Text>
-          <NativeSelect.Root size="sm">
-            <NativeSelect.Field value={groupId} onChange={(e) => setGroupId(e.target.value)}>
-              <option value="">Semua Grup</option>
-              {groups.map((g: any) => (
-                <option key={g.group_id} value={g.group_id}>{g.name}</option>
-              ))}
-            </NativeSelect.Field>
-          </NativeSelect.Root>
-        </Box>
-      </HStack>
+      {/* Action bar */}
+      <Card.Root mb={5}>
+        <Card.Body>
+          <Stack gap={3}>
+            <HStack justify="space-between" wrap="wrap" gap={3} align="flex-end">
+              <Box>
+                <Text fontSize="xs" mb={1} fontWeight="medium">Tanggal yang diringkas</Text>
+                <HStack gap={2}>
+                  <Input
+                    type="date"
+                    size="sm"
+                    value={summaryDate}
+                    onChange={(e) => setSummaryDate(e.target.value)}
+                    maxW="170px"
+                  />
+                  <Button colorPalette="blue" size="sm" onClick={handleSummarize} loading={summarizing}>
+                    <FiPlay /> Ringkas Sekarang
+                  </Button>
+                </HStack>
+              </Box>
+              <HStack gap={2} wrap="wrap">
+                <Button size="sm" variant="outline" onClick={fetchSummaries}>
+                  <FiRefreshCw /> Refresh
+                </Button>
+                {onGoToSettings && (
+                  <Button size="sm" variant="ghost" onClick={onGoToSettings}>
+                    <FiSettings /> Pengaturan Integrasi
+                  </Button>
+                )}
+              </HStack>
+            </HStack>
+
+            <HStack gap={3} wrap="wrap" align="flex-end">
+              <Box>
+                <Text fontSize="xs" mb={1} fontWeight="medium">Filter Dari Tanggal</Text>
+                <Input type="date" size="sm" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
+              </Box>
+              <Box>
+                <Text fontSize="xs" mb={1} fontWeight="medium">Sampai Tanggal</Text>
+                <Input type="date" size="sm" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
+              </Box>
+              <Box minW="220px">
+                <Text fontSize="xs" mb={1} fontWeight="medium">Grup</Text>
+                <NativeSelect.Root size="sm">
+                  <NativeSelect.Field value={groupId} onChange={(e) => setGroupId(e.target.value)}>
+                    <option value="">Semua Grup</option>
+                    {groups.map((g: any) => (
+                      <option key={g.group_id} value={g.group_id}>{g.name}</option>
+                    ))}
+                  </NativeSelect.Field>
+                </NativeSelect.Root>
+              </Box>
+            </HStack>
+          </Stack>
+        </Card.Body>
+      </Card.Root>
 
       {loading ? (
         <Text color="gray.500">Memuat ringkasan...</Text>
       ) : runs.length === 0 ? (
         <Card.Root>
           <Card.Body>
-            <Text color="gray.500">
-              Belum ada ringkasan chat. Jalankan ringkasan dari halaman Pesanan Chat atau tunggu cron harian.
-            </Text>
+            <Stack gap={2}>
+              <Text color="gray.500">
+                Belum ada ringkasan chat untuk filter ini. Pilih tanggal lalu klik **Ringkas Sekarang**,
+                atau tunggu cron harian berjalan.
+              </Text>
+              {onGoToSettings && (
+                <Box>
+                  <Button size="sm" variant="outline" onClick={onGoToSettings}>
+                    <FiSettings /> Buka Pengaturan Integrasi
+                  </Button>
+                </Box>
+              )}
+            </Stack>
           </Card.Body>
         </Card.Root>
       ) : (
@@ -178,7 +265,12 @@ const AdminChatSummaries: React.FC = () => {
                     </Box>
 
                     <Box p={3} borderWidth="1px" borderRadius="md" bg="blue.50">
-                      <Text fontWeight="semibold" fontSize="sm" mb={2}>Pesanan</Text>
+                      <HStack justify="space-between" mb={2}>
+                        <Text fontWeight="semibold" fontSize="sm">Pesanan</Text>
+                        {(run.candidates || []).length > 0 && (
+                          <Badge colorPalette="blue">{(run.candidates || []).length} kandidat</Badge>
+                        )}
+                      </HStack>
                       {run.order_summary ? (
                         <Text fontSize="sm" whiteSpace="pre-wrap" mb={2}>{run.order_summary}</Text>
                       ) : null}
@@ -203,24 +295,28 @@ const AdminChatSummaries: React.FC = () => {
                                   `${item.quantity}x ${item.product?.name || item.matched_name || '(produk belum dipilih)'} → ${item.recipient_name || '-'}`
                                 )).join('; ') || 'Tanpa item'}
                               </Text>
-                              {candidate.importedOrder && (
-                                <ChakraLink asChild fontSize="xs" color="blue.600" textDecoration="underline">
-                                  <RouterLink to={`/admin/orders/${candidate.imported_order_id}`}>
-                                    Order {candidate.importedOrder.order_number}
-                                  </RouterLink>
-                                </ChakraLink>
-                              )}
+                              <HStack mt={2} gap={2} wrap="wrap">
+                                {onReviewCandidate && candidate.status !== 'imported' && (
+                                  <Button
+                                    size="xs"
+                                    colorPalette="blue"
+                                    variant="outline"
+                                    onClick={() => onReviewCandidate(candidate.id)}
+                                  >
+                                    <FiEdit3 /> Review / Edit
+                                  </Button>
+                                )}
+                                {candidate.importedOrder && (
+                                  <ChakraLink asChild fontSize="xs" color="blue.600" textDecoration="underline">
+                                    <RouterLink to={`/admin/orders/${candidate.imported_order_id}`}>
+                                      Order {candidate.importedOrder.order_number}
+                                    </RouterLink>
+                                  </ChakraLink>
+                                )}
+                              </HStack>
                             </Box>
                           ))}
                         </Stack>
-                      )}
-
-                      {(run.candidates || []).length > 0 && (
-                        <Button asChild size="xs" variant="outline" mt={3}>
-                          <RouterLink to="/admin/chat-orders">
-                            Review di Pesanan Chat
-                          </RouterLink>
-                        </Button>
                       )}
                     </Box>
                   </Box>

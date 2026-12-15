@@ -1,4 +1,4 @@
-import { Routes, Route } from 'react-router-dom';
+import { Routes, Route, Navigate } from 'react-router-dom';
 import { CartProvider } from './context/CartContext';
 import Navbar from './components/Navbar';
 import Home from './pages/Home';
@@ -22,8 +22,7 @@ import AdminVendorDetail from './pages/admin/AdminVendorDetail';
 import VendorReport from './pages/admin/VendorReport';
 import FinancialReport from './pages/admin/FinancialReport';
 import Settings from './pages/admin/Settings';
-import AdminChatOrders from './pages/admin/AdminChatOrders';
-import AdminChatSummaries from './pages/admin/AdminChatSummaries';
+import AdminChatCenter from './pages/admin/AdminChatCenter';
 import Notifications from './pages/admin/Notifications';
 import AdminUserList from './pages/admin/AdminUserList';
 import UserForm from './pages/admin/UserForm';
@@ -67,8 +66,9 @@ function App() {
             <Route path="categories/:id/edit" element={<CategoryForm />} />
             <Route path="orders" element={<AdminOrderList />} />
             <Route path="orders/:id" element={<AdminOrderDetail />} />
-            <Route path="chat-orders" element={<AdminChatOrders />} />
-            <Route path="chat-summaries" element={<AdminChatSummaries />} />
+            <Route path="chat" element={<AdminChatCenter />} />
+            <Route path="chat-orders" element={<Navigate to="/admin/chat" replace />} />
+            <Route path="chat-summaries" element={<Navigate to="/admin/chat" replace />} />
             <Route path="vendors" element={<AdminVendorList />} />
             <Route path="vendors/new" element={<VendorForm />} />
             <Route path="vendors/:id/edit" element={<VendorForm />} />

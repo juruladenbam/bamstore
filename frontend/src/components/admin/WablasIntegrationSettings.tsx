@@ -32,7 +32,7 @@ interface TestResult {
 
 const SECRET_FIELDS = ['wablas_token', 'wablas_secret_key', 'ai_api_key'] as const;
 
-const WablasIntegrationSettings: React.FC = () => {
+const WablasIntegrationSettings: React.FC<{ onChanged?: () => void }> = ({ onChanged }) => {
   const [form, setForm] = useState<any>({
     wablas_enabled: false,
     wablas_token: '',
@@ -165,6 +165,7 @@ const WablasIntegrationSettings: React.FC = () => {
 
       const res = await client.post('/admin/integration-settings', payload);
       applySettingsResponse(res.data);
+      onChanged?.();
       toaster.create({ title: 'Pengaturan integrasi berhasil disimpan', type: 'success' });
     } catch (error: any) {
       console.error(error);
@@ -219,6 +220,7 @@ const WablasIntegrationSettings: React.FC = () => {
     setGroups((prev) => prev.map((g) => (g.id === group.id ? { ...g, is_active: active } : g)));
     try {
       await client.put(`/admin/wablas/groups/${group.id}`, { is_active: active });
+      onChanged?.();
       toaster.create({
         title: active ? 'Grup diaktifkan' : 'Grup dinonaktifkan',
         type: 'success',

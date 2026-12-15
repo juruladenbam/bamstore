@@ -116,7 +116,7 @@ Tambahkan **Cron Job** di cPanel yang memanggil scheduler Laravel setiap menit. 
 
 Catatan: cron job tetap bisa menjalankan `artisan` meski tanpa akses SSH/terminal. Untuk migrasi, gunakan file SQL manual di atas via phpMyAdmin.
 
-Scheduler akan menjalankan `wablas:summarize` pada jam yang diatur di menu Pengaturan (default 23:55, timezone Asia/Jakarta). Ringkasan juga bisa dipicu manual lewat tombol **Ringkas Sekarang** di halaman **Admin → Pesanan Chat**.
+Scheduler akan menjalankan `wablas:summarize` pada jam yang diatur di menu Pengaturan (default 23:55, timezone Asia/Jakarta). Ringkasan juga bisa dipicu manual lewat tombol **Ringkas Sekarang** di halaman **Admin → Chat & AI** tab **Ringkasan Harian**.
 
 Perintah manual (hanya jika CLI tersedia):
 
@@ -127,7 +127,8 @@ php artisan wablas:summarize --date=2026-12-14 --group=GROUP_ID --force
 ### Alur & Keamanan
 
 - Webhook publik: `POST /api/webhooks/wablas/{secret}` (secret otomatis dibuat dan diverifikasi server).
-- Setiap ringkasan harian merangkum **seluruh percakapan grup** (tanpa prefilter keyword) dan memisahkan **Percakapan Umum** vs **Pesanan**; hasil bisa dilihat di menu **Admin → Ringkasan Chat**.
+- Semua alur ada di satu menu **Admin → Chat & AI** dengan tiga tab: **Ringkasan Harian** (trigger manual + lihat ringkasan + klik kandidat untuk review), **Review Pesanan** (semua kandidat), dan **Pengaturan** (koneksi, grup, produk, AI).
+- Setiap ringkasan harian merangkum **seluruh percakapan grup** (tanpa prefilter keyword) dan memisahkan **Percakapan Umum** vs **Pesanan**.
 - Pesan yang tidak mengikuti template tidak dipaksa menjadi data terstruktur; kandidat pesanan hanya dibuat bila ada niat/format pemesanan yang jelas.
 - Nomor HP (dan opsional nama/qobilah) disamarkan menjadi token sebelum dikirim ke Gemini, lalu dikembalikan di server saat hasil disimpan.
 - Hasil AI masuk sebagai **kandidat pesanan** berstatus `needs_review`; admin dapat mengedit, menyetujui, menolak, menandai duplikat, mengimport, atau membatalkan import (stok dikembalikan).

@@ -44,7 +44,11 @@ const todayString = () => {
   return new Date(d.getTime() - offset * 60000).toISOString().split('T')[0];
 };
 
-const AdminChatOrders: React.FC = () => {
+const AdminChatOrders: React.FC<{
+  embedded?: boolean;
+  focusCandidateId?: number | null;
+  onFocusHandled?: () => void;
+}> = ({ embedded = false, focusCandidateId = null, onFocusHandled }) => {
   const [candidates, setCandidates] = useState<any[]>([]);
   const [statuses, setStatuses] = useState<Record<string, string>>({});
   const [products, setProducts] = useState<any[]>([]);
@@ -150,6 +154,16 @@ const AdminChatOrders: React.FC = () => {
     setSelected(JSON.parse(JSON.stringify(candidate)));
   };
 
+  useEffect(() => {
+    if (!focusCandidateId || candidates.length === 0) return;
+    const match = candidates.find((c: any) => c.id === focusCandidateId);
+    if (match) {
+      openEdit(match);
+      onFocusHandled?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusCandidateId, candidates]);
+
   const updateSelected = (key: string, value: any) => {
     setSelected((prev: any) => (prev ? { ...prev, [key]: value } : prev));
   };
@@ -231,13 +245,15 @@ const AdminChatOrders: React.FC = () => {
   return (
     <Box>
       <HStack justify="space-between" align="flex-start" mb={6} wrap="wrap" gap={4}>
-        <Box>
-          <Heading>Pesanan dari Chat</Heading>
-          <Text color="gray.500" fontSize="sm">
-            Hasil ringkasan chat grup yang perlu direview sebelum diimport menjadi pesanan.
-          </Text>
-        </Box>
-        <HStack gap={2}>
+        {!embedded && (
+          <Box>
+            <Heading>Pesanan dari Chat</Heading>
+            <Text color="gray.500" fontSize="sm">
+              Hasil ringkasan chat grup yang perlu direview sebelum diimport menjadi pesanan.
+            </Text>
+          </Box>
+        )}
+        <HStack gap={2} ml={embedded ? 'auto' : undefined}>
           <Input
             type="date"
             size="sm"
