@@ -67,6 +67,55 @@ class WablasIntegrationTest extends TestCase
         $this->assertTrue($this->admin->can('manage orders'));
     }
 
+    public function test_wablas_connection_test_uses_token_only_and_accepts_unsaved_values(): void
+    {
+        $product = Product::factory()->create();
+        $this->configureIntegration([$product->id]);
+
+        Http::fake([
+            'jogja.wablas.com/api/device/info*' => Http::response([
+                'status' => true,
+                'data' => ['name' => 'Device', 'status' => 'connected'],
+            ]),
+        ]);
+
+        $response = $this->postJson('/api/admin/integration-settings/test-wablas', [
+            'wablas_token' => 'fresh-token',
+            'wablas_base_url' => 'https://jogja.wablas.com',
+        ]);
+
+        $response->assertOk()->assertJsonPath('success', true);
+
+        Http::assertSent(function ($request) {
+            return str_contains($request->url(), '/api/device/info')
+                && $request['token'] === 'fresh-token';
+        });
+    }
+
+    public function test_gemini_connection_test_accepts_unsaved_key_and_model(): void
+    {
+        $product = Product::factory()->create();
+        $this->configureIntegration([$product->id]);
+
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response([
+                'candidates' => [['content' => ['parts' => [['text' => '{"ok": true}']]]]],
+            ]),
+        ]);
+
+        $response = $this->postJson('/api/admin/integration-settings/test-gemini', [
+            'ai_api_key' => 'fresh-key',
+            'ai_model' => 'gemini-2.0-flash',
+        ]);
+
+        $response->assertOk()->assertJsonPath('success', true);
+
+        Http::assertSent(function ($request) {
+            return str_contains($request->url(), 'gemini-2.0-flash:generateContent')
+                && str_contains($request->url(), 'key=fresh-key');
+        });
+    }
+
     public function test_settings_endpoint_masks_secrets(): void
     {
         $product = Product::factory()->create();

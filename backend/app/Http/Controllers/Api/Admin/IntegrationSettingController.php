@@ -50,26 +50,26 @@ class IntegrationSettingController extends Controller
         ]);
     }
 
-    public function testWablas()
+    public function testWablas(Request $request)
     {
         $settings = $this->settings->all();
-        $token = trim((string) $settings['wablas_token']);
+        $token = trim((string) ($request->filled('wablas_token')
+            ? $request->input('wablas_token')
+            : $settings['wablas_token']));
 
         if ($token === '') {
             return response()->json(['success' => false, 'message' => 'Token Wablas belum diisi'], 422);
         }
 
-        $credential = $token;
-        if (!empty($settings['wablas_secret_key'])) {
-            $credential .= '.' . $settings['wablas_secret_key'];
-        }
-
-        $base = rtrim((string) $settings['wablas_base_url'], '/');
+        $base = rtrim((string) ($request->filled('wablas_base_url')
+            ? $request->input('wablas_base_url')
+            : $settings['wablas_base_url']), '/');
 
         try {
+            // Device info is a V1 GET endpoint: it expects the token only (no secret key).
             $response = Http::timeout(15)
                 ->acceptJson()
-                ->get($base . '/api/device/info', ['token' => $credential]);
+                ->get($base . '/api/device/info', ['token' => $token]);
         } catch (\Throwable $e) {
             return response()->json([
                 'success' => false,
@@ -92,17 +92,32 @@ class IntegrationSettingController extends Controller
         ]);
     }
 
-    public function registerWebhook()
+    public function registerWebhook(Request $request)
     {
         $settings = $this->settings->all();
-        $token = trim((string) $settings['wablas_token']);
-        $secretKey = trim((string) $settings['wablas_secret_key']);
+        $token = trim((string) ($request->filled('wablas_token')
+            ? $request->input('wablas_token')
+            : $settings['wablas_token']));
+        $secretKey = trim((string) ($request->filled('wablas_secret_key')
+            ? $request->input('wablas_secret_key')
+            : $settings['wablas_secret_key']));
 
         if ($token === '') {
             return response()->json(['success' => false, 'message' => 'Token Wablas belum diisi'], 422);
         }
+        if ($secretKey === '') {
+            return response()->json(['success' => false, 'message' => 'Secret key Wablas belum diisi'], 422);
+        }
 
-        $base = rtrim((string) $settings['wablas_base_url'], '/');
+        $base = rtrim((string) ($request->filled('wablas_base_url')
+            ? $request->input('wablas_base_url')
+            : $settings['wablas_base_url']), '/');
+
+        $effectiveSettings = $settings;
+        if ($request->has('wablas_public_url')) {
+            $effectiveSettings['wablas_public_url'] = trim((string) $request->input('wablas_public_url'));
+        }
+        $webhookUrl = $this->settings->webhookUrl($effectiveSettings);
 
         try {
             $response = Http::timeout(20)
@@ -110,7 +125,7 @@ class IntegrationSettingController extends Controller
                 ->withHeaders(['Authorization' => $token . '.' . $secretKey])
                 ->asForm()
                 ->post($base . '/api/device/change-webhook-url', [
-                    'webhook_url' => $this->settings->webhookUrl($settings),
+                    'webhook_url' => $webhookUrl,
                 ]);
         } catch (\Throwable $e) {
             return response()->json([
@@ -130,15 +145,19 @@ class IntegrationSettingController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Webhook URL berhasil didaftarkan ke Wablas',
-            'webhook_url' => $this->settings->webhookUrl($settings),
+            'webhook_url' => $webhookUrl,
         ]);
     }
 
-    public function testGemini()
+    public function testGemini(Request $request)
     {
         $settings = $this->settings->all();
-        $apiKey = trim((string) $settings['ai_api_key']);
-        $model = trim((string) $settings['ai_model']) ?: 'gemini-2.5-flash';
+        $apiKey = trim((string) ($request->filled('ai_api_key')
+            ? $request->input('ai_api_key')
+            : $settings['ai_api_key']));
+        $model = trim((string) ($request->filled('ai_model')
+            ? $request->input('ai_model')
+            : $settings['ai_model'])) ?: 'gemini-2.5-flash';
 
         if ($apiKey === '') {
             return response()->json(['success' => false, 'message' => 'API key Gemini belum diisi'], 422);

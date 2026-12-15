@@ -184,7 +184,19 @@ const WablasIntegrationSettings: React.FC = () => {
           : type === 'gemini'
             ? '/admin/integration-settings/test-gemini'
             : '/admin/integration-settings/register-webhook';
-      const res = await client.post(url);
+      const payload: Record<string, any> = {};
+      if (type === 'wablas' || type === 'register') {
+        if (form.wablas_token) payload.wablas_token = form.wablas_token;
+        if (form.wablas_secret_key) payload.wablas_secret_key = form.wablas_secret_key;
+        if (form.wablas_base_url) payload.wablas_base_url = form.wablas_base_url;
+        if (form.wablas_public_url !== undefined) payload.wablas_public_url = form.wablas_public_url;
+      }
+      if (type === 'gemini') {
+        if (form.ai_api_key) payload.ai_api_key = form.ai_api_key;
+        if (form.ai_model) payload.ai_model = form.ai_model;
+      }
+
+      const res = await client.post(url, payload);
       setTestResults((prev) => ({
         ...prev,
         [type]: {
