@@ -26,7 +26,7 @@ class WablasWebhookController extends Controller
 
         $payload = $request->all();
         if (empty($payload)) {
-            return response('OK', 200);
+            return response('', 200);
         }
 
         // Device status webhook (connected/disconnected).
@@ -38,23 +38,23 @@ class WablasWebhookController extends Controller
                 'note' => $payload['note'] ?? null,
             ]);
 
-            return response('OK', 200);
+            return response('', 200);
         }
 
         $messageId = (string) ($payload['id'] ?? '');
         if ($messageId === '') {
-            return response('OK', 200);
+            return response('', 200);
         }
 
         $isGroup = filter_var($payload['isGroup'] ?? false, FILTER_VALIDATE_BOOLEAN);
         if (!$isGroup) {
             // Personal chats are out of scope.
-            return response('OK', 200);
+            return response('', 200);
         }
 
         $groupId = (string) ($payload['phone'] ?? '');
         if ($groupId === '') {
-            return response('OK', 200);
+            return response('', 200);
         }
 
         $groupName = data_get($payload, 'group.subject');
@@ -73,11 +73,11 @@ class WablasWebhookController extends Controller
 
         // Only persist message bodies for groups the admin activated.
         if (!$group->is_active) {
-            return response('OK', 200);
+            return response('', 200);
         }
 
         if (WaMessage::where('wablas_message_id', $messageId)->exists()) {
-            return response('OK', 200);
+            return response('', 200);
         }
 
         $messageType = (string) ($payload['messageType'] ?? 'text');
@@ -107,7 +107,7 @@ class WablasWebhookController extends Controller
             }
         }
 
-        return response('OK', 200);
+        return response('', 200);
     }
 
     private function parseTimestamp(mixed $value): ?Carbon
