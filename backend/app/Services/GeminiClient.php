@@ -19,12 +19,13 @@ class GeminiClient
     public function generateJson(string $systemPrompt, string $userPrompt, array $responseSchema): array
     {
         $url = 'https://generativelanguage.googleapis.com/v1beta/models/'
-            . rawurlencode($this->model) . ':generateContent?key=' . urlencode($this->apiKey);
+            . rawurlencode($this->model) . ':generateContent';
 
         try {
             $response = Http::timeout(60)
                 ->connectTimeout(15)
                 ->withOptions(['force_ip_resolve' => 'v4'])
+                ->withHeaders(['x-goog-api-key' => $this->apiKey])
                 ->acceptJson()
                 ->post($url, [
                     'system_instruction' => [

@@ -112,7 +112,8 @@ class WablasIntegrationTest extends TestCase
 
         Http::assertSent(function ($request) {
             return str_contains($request->url(), 'gemini-2.0-flash:generateContent')
-                && str_contains($request->url(), 'key=fresh-key');
+                && $request->hasHeader('x-goog-api-key', 'fresh-key')
+                && !str_contains($request->url(), 'fresh-key');
         });
     }
 

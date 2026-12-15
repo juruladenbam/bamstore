@@ -171,8 +171,9 @@ class IntegrationSettingController extends Controller
             $response = Http::timeout(60)
                 ->connectTimeout(15)
                 ->withOptions(['force_ip_resolve' => 'v4'])
+                ->withHeaders(['x-goog-api-key' => $apiKey])
                 ->acceptJson()
-                ->post($url . '?key=' . urlencode($apiKey), [
+                ->post($url, [
                     'contents' => [
                         ['parts' => [['text' => 'Balas hanya dengan JSON: {"ok": true}']]],
                     ],
