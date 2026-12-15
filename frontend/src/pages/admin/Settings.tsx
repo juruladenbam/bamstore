@@ -16,7 +16,6 @@ import {
 import { FiPlus, FiTrash2, FiSave } from 'react-icons/fi';
 import { toaster } from '../../components/ui/toaster';
 import client from '../../api/client';
-import WablasIntegrationSettings from '../../components/admin/WablasIntegrationSettings';
 
 interface PaymentMethod {
   bankName: string;
@@ -191,8 +190,6 @@ const Settings: React.FC = () => {
             </Button>
         </Card.Footer>
       </Card.Root>
-
-      <WablasIntegrationSettings />
       </Stack>
     </Box>
   );

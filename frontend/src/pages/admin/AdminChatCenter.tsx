@@ -65,7 +65,7 @@ const AdminChatCenter: React.FC = () => {
   const tabs: { key: TabKey; label: string; icon: React.ReactNode }[] = [
     { key: 'summaries', label: 'Ringkasan Harian', icon: <FiBookOpen /> },
     { key: 'orders', label: 'Review Pesanan', icon: <FiEdit3 /> },
-    { key: 'settings', label: 'Pengaturan', icon: <FiSettings /> },
+    { key: 'settings', label: 'Pengaturan Integrasi', icon: <FiSettings /> },
   ];
 
   return (
