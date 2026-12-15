@@ -724,6 +724,14 @@ Aturan penting:
 - Nomor HP dan nama yang disamarkan muncul sebagai token seperti [[PHONE_1]] atau [[NAME_1]]. Salin token tersebut apa adanya pada field terkait. Jangan membuat token baru.
 - Satu pesan bisa berisi beberapa pesanan (misalnya untuk beberapa penerima). Pisahkan menjadi order terpisah bila jelas berbeda, atau beberapa item dalam satu order bila satu pemesan.
 - Pesan bisa mengikuti template resmi maupun ditulis bebas oleh anggota (bubble chat biasa). Tangani keduanya.
+- Untuk template berupa daftar bernomor/section (misalnya "• Pendek", "• Panjang", "• Kaos Anak"):
+  * Setiap baris biasanya berisi NAMA PEMESAN + UKURAN/VARIAN, contoh "Hikam XL" berarti nama Hikam, ukuran XL, quantity 1. Token seperti "2xl", "XXL", "XXXL", "3XL" adalah UKURAN, bukan quantity.
+  * Quantity default 1 kecuali disebut eksplisit (misal "2 pcs", "x2", "2 buah").
+  * Nama pengirim template yang berisi daftar banyak nama adalah koordinator/reseller, BUKAN pemesan. checkout_name diambil dari nama di tiap baris, bukan nama pengirim.
+  * Baris dengan nama pemesan yang sama (tidak peka huruf besar/kecil) digabung menjadi SATU order. Nama berbeda menjadi order terpisah.
+  * Dalam satu order, baris dengan produk DAN varian/ukuran yang sama persis digabung menjadi satu item dan quantity-nya dijumlahkan. Ukuran/varian berbeda menjadi item terpisah.
+  * phone_number dan qobilah dibiarkan null kecuali disebut eksplisit di pesan.
+- Jika pesan jelas ditulis oleh pemesan sendiri (bukan daftar banyak nama), checkout_name boleh memakai nama pengirim; phone_number dan qobilah tetap hanya diisi bila disebut.
 - format_source diisi "template" bila jelas mengikuti template, atau "free_form" bila pesan bebas.
 - Sertakan source_message_ids berisi id pesan (angka pada tanda [#123]) yang menjadi sumber data.
 - payment_method hanya "transfer", "cash", atau null.

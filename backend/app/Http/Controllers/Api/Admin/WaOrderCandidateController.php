@@ -275,6 +275,193 @@ class WaOrderCandidateController extends Controller
         ]);
     }
 
+    public function merge(Request $request)
+    {
+        $validated = $request->validate([
+            'candidate_ids' => 'required|array|min:2',
+            'candidate_ids.*' => 'exists:wa_order_candidates,id',
+        ]);
+
+        $ids = array_values(array_unique(array_map('intval', $validated['candidate_ids'])));
+        $candidates = WaOrderCandidate::with('items')->whereIn('id', $ids)->get();
+
+        if ($candidates->count() !== count($ids)) {
+            return response()->json(['message' => 'Sebagian kandidat tidak ditemukan.'], 422);
+        }
+
+        foreach ($candidates as $candidate) {
+            if ($candidate->status === 'imported') {
+                return response()->json([
+                    'message' => "Kandidat #{$candidate->id} sudah diimport. Batalkan import terlebih dahulu.",
+                ], 422);
+            }
+            if ($candidate->status === 'superseded') {
+                return response()->json([
+                    'message' => "Kandidat #{$candidate->id} sudah digabung atau digantikan.",
+                ], 422);
+            }
+        }
+
+        $groupIds = $candidates->pluck('group_id')->filter()->unique();
+        $dates = $candidates->map(fn ($c) => $c->candidate_date?->toDateString())->filter()->unique();
+        if ($groupIds->count() > 1 || $dates->count() > 1) {
+            return response()->json([
+                'message' => 'Hanya kandidat dari grup dan tanggal yang sama yang bisa digabungkan.',
+            ], 422);
+        }
+
+        $target = $candidates->sortByDesc(fn ($c) => $c->items->count())->first();
+
+        DB::transaction(function () use ($candidates, $target, $request) {
+            foreach ($candidates as $candidate) {
+                if ($candidate->id === $target->id) {
+                    continue;
+                }
+
+                $candidate->items()->update(['candidate_id' => $target->id]);
+                $candidate->update([
+                    'status' => 'superseded',
+                    'ai_notes' => trim(
+                        ($candidate->ai_notes ? $candidate->ai_notes . "\n" : '')
+                        . 'Digabungkan ke kandidat #' . $target->id
+                    ),
+                    'reviewed_by' => $request->user()->id,
+                    'reviewed_at' => now(),
+                ]);
+            }
+
+            $target->update([
+                'status' => 'needs_review',
+                'reviewed_by' => null,
+                'reviewed_at' => null,
+                'import_error' => null,
+            ]);
+        });
+
+        return response()->json([
+            'message' => 'Kandidat berhasil digabungkan menjadi satu pesanan',
+            'candidate' => $target->fresh(['items.product.variants', 'items.product.skus']),
+        ]);
+    }
+
+    public function splitItem(Request $request, WaOrderCandidate $candidate, WaOrderCandidateItem $item)
+    {
+        if ((int) $item->candidate_id !== (int) $candidate->id) {
+            return response()->json(['message' => 'Item bukan milik kandidat ini.'], 422);
+        }
+        if ($candidate->status === 'imported') {
+            return response()->json(['message' => 'Kandidat sudah diimport. Batalkan import terlebih dahulu.'], 422);
+        }
+        if ($candidate->items()->count() <= 1) {
+            return response()->json(['message' => 'Kandidat hanya memiliki satu item, tidak bisa dipisah lagi.'], 422);
+        }
+
+        $newCandidate = null;
+
+        try {
+            DB::transaction(function () use ($candidate, $item, $request, &$newCandidate) {
+                $candidate = WaOrderCandidate::with('items')->lockForUpdate()->findOrFail($candidate->id);
+                $item = WaOrderCandidateItem::where('candidate_id', $candidate->id)->findOrFail($item->id);
+
+                if ($candidate->items->count() <= 1) {
+                    throw new \RuntimeException('Kandidat hanya memiliki satu item.');
+                }
+
+                $newCandidate = $this->createSplitCandidate($candidate, $item, 'Dipisahkan dari kandidat #' . $candidate->id);
+
+                $item->update([
+                    'candidate_id' => $newCandidate->id,
+                    'recipient_name' => $item->recipient_name ?: $newCandidate->checkout_name,
+                ]);
+
+                $candidate->update([
+                    'status' => 'needs_review',
+                    'reviewed_by' => null,
+                    'reviewed_at' => null,
+                    'import_error' => null,
+                ]);
+            });
+        } catch (\RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json([
+            'message' => 'Item dipisahkan menjadi pesanan baru',
+            'candidate' => $newCandidate?->fresh(['items.product.variants', 'items.product.skus']),
+            'source' => $candidate->fresh(['items.product.variants', 'items.product.skus']),
+        ]);
+    }
+
+    public function splitAll(Request $request, WaOrderCandidate $candidate)
+    {
+        if ($candidate->status === 'imported') {
+            return response()->json(['message' => 'Kandidat sudah diimport. Batalkan import terlebih dahulu.'], 422);
+        }
+        if ($candidate->status === 'superseded') {
+            return response()->json(['message' => 'Kandidat sudah digabung atau digantikan.'], 422);
+        }
+        if ($candidate->items()->count() <= 1) {
+            return response()->json(['message' => 'Kandidat hanya memiliki satu item, tidak perlu dipecah.'], 422);
+        }
+
+        $created = [];
+
+        DB::transaction(function () use ($candidate, $request, &$created) {
+            $candidate = WaOrderCandidate::with('items')->lockForUpdate()->findOrFail($candidate->id);
+
+            foreach ($candidate->items as $item) {
+                $new = $this->createSplitCandidate($candidate, $item, 'Dipecah dari kandidat #' . $candidate->id);
+                $item->update([
+                    'candidate_id' => $new->id,
+                    'recipient_name' => $item->recipient_name ?: $new->checkout_name,
+                ]);
+                $created[] = $new;
+            }
+
+            $candidate->update([
+                'status' => 'superseded',
+                'ai_notes' => trim(
+                    ($candidate->ai_notes ? $candidate->ai_notes . "\n" : '')
+                    . 'Dipecah menjadi ' . count($created) . ' pesanan terpisah.'
+                ),
+                'reviewed_by' => $request->user()->id,
+                'reviewed_at' => now(),
+            ]);
+        });
+
+        return response()->json([
+            'message' => 'Kandidat dipecah menjadi ' . count($created) . ' pesanan',
+            'candidates' => collect($created)->map(
+                fn ($candidate) => $candidate->fresh(['items.product.variants', 'items.product.skus'])
+            )->values(),
+        ]);
+    }
+
+    private function createSplitCandidate(
+        WaOrderCandidate $source,
+        WaOrderCandidateItem $item,
+        string $note
+    ): WaOrderCandidate {
+        $name = $item->recipient_name ?: $source->checkout_name;
+
+        return WaOrderCandidate::create([
+            'summary_run_id' => $source->summary_run_id,
+            'group_id' => $source->group_id,
+            'group_name' => $source->group_name,
+            'candidate_date' => $source->candidate_date?->toDateString(),
+            'checkout_name' => $name,
+            'phone_number' => null,
+            'qobilah' => null,
+            'payment_method' => $source->payment_method,
+            'format_source' => $source->format_source,
+            'confidence' => $item->confidence ?? $source->confidence,
+            'status' => 'needs_review',
+            'notes' => $note,
+            'excerpt' => $source->excerpt,
+            'source_message_ids' => $source->source_message_ids,
+        ]);
+    }
+
     private function completenessError(WaOrderCandidate $candidate): ?string
     {
         $candidate->loadMissing('items');

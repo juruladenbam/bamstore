@@ -61,6 +61,8 @@ const AdminChatOrders: React.FC<{
   const [duplicatesOnly, setDuplicatesOnly] = useState(false);
   const [selected, setSelected] = useState<any | null>(null);
   const [saving, setSaving] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [merging, setMerging] = useState(false);
 
   const fetchCandidates = async () => {
     setLoading(true);
@@ -73,6 +75,7 @@ const AdminChatOrders: React.FC<{
       const res = await client.get('/admin/wa-order-candidates', { params });
       setCandidates(Array.isArray(res.data?.candidates) ? res.data.candidates : []);
       setStatuses(res.data?.statuses || {});
+      setSelectedIds([]);
     } catch (error: any) {
       console.error(error);
       toaster.create({
@@ -238,6 +241,65 @@ const AdminChatOrders: React.FC<{
     runAction(candidate, 'reject', { reason });
   };
 
+  const toggleSelectCandidate = (id: number, checked: boolean) => {
+    setSelectedIds((prev) => (checked ? [...new Set([...prev, id])] : prev.filter((x) => x !== id)));
+  };
+
+  const handleMerge = async () => {
+    if (selectedIds.length < 2) return;
+    if (!window.confirm(`Gabungkan ${selectedIds.length} kandidat menjadi satu pesanan?`)) return;
+    setMerging(true);
+    try {
+      const res = await client.post('/admin/wa-order-candidates/merge', { candidate_ids: selectedIds });
+      toaster.create({ title: res.data?.message || 'Kandidat berhasil digabungkan', type: 'success' });
+      setSelectedIds([]);
+      setSelected(null);
+      fetchCandidates();
+    } catch (error: any) {
+      toaster.create({
+        title: 'Gagal menggabungkan kandidat',
+        description: error?.response?.data?.message || 'Terjadi kesalahan',
+        type: 'error',
+      });
+    } finally {
+      setMerging(false);
+    }
+  };
+
+  const handleSplitItem = async (itemId: number) => {
+    if (!selected) return;
+    if (!window.confirm('Pisahkan item ini menjadi pesanan baru?')) return;
+    try {
+      const res = await client.post(`/admin/wa-order-candidates/${selected.id}/items/${itemId}/split`);
+      toaster.create({ title: res.data?.message || 'Item dipisahkan', type: 'success' });
+      setSelected(null);
+      fetchCandidates();
+    } catch (error: any) {
+      toaster.create({
+        title: 'Gagal memisahkan item',
+        description: error?.response?.data?.message || 'Terjadi kesalahan',
+        type: 'error',
+      });
+    }
+  };
+
+  const handleSplitAll = async () => {
+    if (!selected) return;
+    if (!window.confirm('Pecah semua item menjadi pesanan terpisah?')) return;
+    try {
+      const res = await client.post(`/admin/wa-order-candidates/${selected.id}/split-all`);
+      toaster.create({ title: res.data?.message || 'Kandidat dipecah', type: 'success' });
+      setSelected(null);
+      fetchCandidates();
+    } catch (error: any) {
+      toaster.create({
+        title: 'Gagal memecah kandidat',
+        description: error?.response?.data?.message || 'Terjadi kesalahan',
+        type: 'error',
+      });
+    }
+  };
+
   const renderStatus = (status: string) => (
     <Badge colorPalette={STATUS_COLORS[status] || 'gray'}>{statuses[status] || status}</Badge>
   );
@@ -298,6 +360,18 @@ const AdminChatOrders: React.FC<{
         <Button size="sm" variant="outline" onClick={fetchCandidates}>
           <FiRefreshCw /> Refresh
         </Button>
+        {selectedIds.length > 0 && (
+          <Button
+            size="sm"
+            colorPalette="blue"
+            variant="outline"
+            loading={merging}
+            disabled={selectedIds.length < 2}
+            onClick={handleMerge}
+          >
+            <FiCopy /> Gabungkan Terpilih ({selectedIds.length})
+          </Button>
+        )}
       </HStack>
 
       {loading ? (
@@ -318,6 +392,15 @@ const AdminChatOrders: React.FC<{
                 <Stack gap={2}>
                   <HStack justify="space-between" align="flex-start" wrap="wrap" gap={2}>
                     <HStack gap={2} wrap="wrap">
+                      {!['imported', 'superseded'].includes(candidate.status) && (
+                        <Checkbox.Root
+                          checked={selectedIds.includes(candidate.id)}
+                          onCheckedChange={(e) => toggleSelectCandidate(candidate.id, !!e.checked)}
+                        >
+                          <Checkbox.HiddenInput />
+                          <Checkbox.Control><Checkbox.Indicator /></Checkbox.Control>
+                        </Checkbox.Root>
+                      )}
                       <Heading size="sm">
                         {candidate.checkout_name || '(Tanpa nama)'}
                       </Heading>
@@ -517,7 +600,14 @@ const AdminChatOrders: React.FC<{
                   />
                 </Box>
 
-                <Text fontWeight="semibold">Item Pesanan</Text>
+                <HStack justify="space-between" align="center" wrap="wrap">
+                  <Text fontWeight="semibold">Item Pesanan</Text>
+                  {selected.status !== 'imported' && (selected.items || []).length > 1 && (
+                    <Button size="xs" variant="outline" colorPalette="orange" onClick={handleSplitAll}>
+                      Pisahkan Semua Jadi Pesanan Terpisah
+                    </Button>
+                  )}
+                </HStack>
                 {(selected.items || []).map((item: any, index: number) => {
                   const product = products.find((p) => p.id === item.product_id);
                   const variants = product?.variants || [];
@@ -599,6 +689,18 @@ const AdminChatOrders: React.FC<{
                         )}
                         {item.sku && (
                           <Text fontSize="xs" color="gray.500">SKU terdeteksi: {item.sku}</Text>
+                        )}
+                        {(selected.items || []).length > 1 && selected.status !== 'imported' && (
+                          <HStack justify="flex-end">
+                            <Button
+                              size="xs"
+                              variant="outline"
+                              colorPalette="orange"
+                              onClick={() => handleSplitItem(item.id)}
+                            >
+                              Pisahkan jadi pesanan baru
+                            </Button>
+                          </HStack>
                         )}
                       </Stack>
                     </Box>

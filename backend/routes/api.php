@@ -95,6 +95,9 @@ Route::middleware('auth:sanctum')->prefix('admin')->group(function () {
     // Chat order candidates review & import
     Route::middleware('permission:manage orders')->prefix('wa-order-candidates')->group(function () {
         Route::get('/', [\App\Http\Controllers\Api\Admin\WaOrderCandidateController::class, 'index']);
+        Route::post('/merge', [\App\Http\Controllers\Api\Admin\WaOrderCandidateController::class, 'merge']);
+        Route::post('/{candidate}/split-all', [\App\Http\Controllers\Api\Admin\WaOrderCandidateController::class, 'splitAll']);
+        Route::post('/{candidate}/items/{item}/split', [\App\Http\Controllers\Api\Admin\WaOrderCandidateController::class, 'splitItem']);
         Route::put('/{candidate}', [\App\Http\Controllers\Api\Admin\WaOrderCandidateController::class, 'update']);
         Route::post('/{candidate}/approve', [\App\Http\Controllers\Api\Admin\WaOrderCandidateController::class, 'approve']);
         Route::post('/{candidate}/reject', [\App\Http\Controllers\Api\Admin\WaOrderCandidateController::class, 'reject']);

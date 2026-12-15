@@ -355,6 +355,69 @@ class WablasIntegrationTest extends TestCase
             ->assertJsonPath('runs.0.summary', 'Grup membahas jadwal kumpul acara besok pagi.');
     }
 
+    public function test_candidate_items_can_be_split_and_merged(): void
+    {
+        $product = Product::factory()->create(['is_active' => true]);
+
+        $source = WaOrderCandidate::create([
+            'group_id' => 'G-SPLIT',
+            'candidate_date' => '2026-12-14',
+            'checkout_name' => 'Koordinator',
+            'phone_number' => '628123456789',
+            'qobilah' => 'QOBILAH A',
+            'payment_method' => 'transfer',
+            'status' => 'approved',
+        ]);
+        $itemA = $source->items()->create([
+            'product_id' => $product->id,
+            'recipient_name' => 'Hikam',
+            'quantity' => 1,
+        ]);
+        $itemB = $source->items()->create([
+            'product_id' => $product->id,
+            'recipient_name' => 'Sadra',
+            'quantity' => 1,
+        ]);
+
+        // Split one item into its own candidate.
+        $split = $this->postJson("/api/admin/wa-order-candidates/{$source->id}/items/{$itemB->id}/split");
+        $split->assertOk();
+        $newId = $split->json('candidate.id');
+        $this->assertNotSame($source->id, $newId);
+        $this->assertDatabaseHas('wa_order_candidates', [
+            'id' => $newId,
+            'checkout_name' => 'Sadra',
+            'status' => 'needs_review',
+        ]);
+        $this->assertDatabaseHas('wa_order_candidate_items', [
+            'id' => $itemB->id,
+            'candidate_id' => $newId,
+        ]);
+        $this->assertSame(1, $source->fresh()->items()->count());
+        $this->assertSame('needs_review', $source->fresh()->status);
+
+        // Merge the split candidate back into the source.
+        $merge = $this->postJson('/api/admin/wa-order-candidates/merge', [
+            'candidate_ids' => [$source->id, $newId],
+        ]);
+        $merge->assertOk();
+        $this->assertSame(2, $source->fresh()->items()->count());
+        $this->assertDatabaseHas('wa_order_candidates', [
+            'id' => $newId,
+            'status' => 'superseded',
+        ]);
+
+        // Split all items back into separate candidates.
+        $splitAll = $this->postJson("/api/admin/wa-order-candidates/{$source->id}/split-all");
+        $splitAll->assertOk();
+        $this->assertCount(2, $splitAll->json('candidates'));
+        $this->assertDatabaseHas('wa_order_candidates', [
+            'id' => $source->id,
+            'status' => 'superseded',
+        ]);
+        $this->assertDatabaseCount('wa_order_candidates', 4);
+    }
+
     public function test_import_creates_order_and_rollback_restores_stock(): void
     {
         $product = Product::factory()->create(['base_price' => 50000, 'is_active' => true]);
