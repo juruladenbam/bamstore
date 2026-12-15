@@ -39,40 +39,68 @@ class ChatOrderSummarizer
             $settings = $this->settings->all();
             $tz = $settings['ai_timezone'] ?: 'Asia/Jakarta';
 
-            if (!$force) {
-                $existing = WaSummaryRun::where('group_id', $groupId)
-                    ->whereDate('summary_date', $dateString)
-                    ->where('status', 'completed')
-                    ->latest('id')
-                    ->first();
-                if ($existing) {
-                    return $existing;
-                }
-            }
-
             $group = WaMonitoredGroup::where('group_id', $groupId)->first();
 
-            if ($force) {
-                $previousRunIds = WaSummaryRun::where('group_id', $groupId)
-                    ->whereDate('summary_date', $dateString)
-                    ->pluck('id');
-                if ($previousRunIds->isNotEmpty()) {
-                    WaOrderCandidate::whereIn('summary_run_id', $previousRunIds)
-                        ->whereIn('status', ['needs_review', 'draft'])
-                        ->update(['status' => 'superseded']);
+            $existingRuns = WaSummaryRun::where('group_id', $groupId)
+                ->whereDate('summary_date', $dateString)
+                ->orderByDesc('id')
+                ->get();
+
+            if (!$force) {
+                $existingCompleted = $existingRuns->firstWhere('status', 'completed');
+                if ($existingCompleted) {
+                    return $existingCompleted;
                 }
             }
 
-            $run = WaSummaryRun::create([
-                'summary_date' => $dateString,
-                'group_id' => $groupId,
-                'status' => 'processing',
-                'trigger' => $trigger,
-                'ai_provider' => $settings['ai_provider'] ?: 'gemini',
-                'ai_model' => $settings['ai_model'] ?: 'gemini-3.8-flash',
-                'prompt_version' => self::PROMPT_VERSION,
-                'started_at' => now(),
-            ]);
+            $run = $existingRuns->first();
+
+            if ($run) {
+                // Consolidate any older duplicate runs into the reused run.
+                foreach ($existingRuns->slice(1) as $oldRun) {
+                    WaOrderCandidate::where('summary_run_id', $oldRun->id)
+                        ->where('status', '!=', 'imported')
+                        ->update(['status' => 'superseded']);
+                    WaOrderCandidate::where('summary_run_id', $oldRun->id)
+                        ->where('status', 'imported')
+                        ->update(['summary_run_id' => $run->id]);
+                    $oldRun->delete();
+                }
+
+                // Old non-imported candidates are replaced by the new extraction.
+                WaOrderCandidate::where('summary_run_id', $run->id)
+                    ->where('status', '!=', 'imported')
+                    ->update(['status' => 'superseded']);
+
+                $run->update([
+                    'status' => 'processing',
+                    'trigger' => $trigger,
+                    'ai_provider' => $settings['ai_provider'] ?: 'gemini',
+                    'ai_model' => $settings['ai_model'] ?: 'gemini-3.8-flash',
+                    'prompt_version' => self::PROMPT_VERSION,
+                    'message_count' => 0,
+                    'token_usage' => null,
+                    'redaction_map' => null,
+                    'summary' => null,
+                    'conversation_summary' => null,
+                    'order_summary' => null,
+                    'topics' => null,
+                    'error' => null,
+                    'started_at' => now(),
+                    'finished_at' => null,
+                ]);
+            } else {
+                $run = WaSummaryRun::create([
+                    'summary_date' => $dateString,
+                    'group_id' => $groupId,
+                    'status' => 'processing',
+                    'trigger' => $trigger,
+                    'ai_provider' => $settings['ai_provider'] ?: 'gemini',
+                    'ai_model' => $settings['ai_model'] ?: 'gemini-3.8-flash',
+                    'prompt_version' => self::PROMPT_VERSION,
+                    'started_at' => now(),
+                ]);
+            }
 
             try {
                 return $this->process($run, $group, $date, $tz, $settings);

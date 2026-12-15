@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Models\WaMessage;
 use App\Models\WaMonitoredGroup;
 use App\Models\WaOrderCandidate;
+use App\Models\WaSummaryRun;
 use App\Services\IntegrationSettingsService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -287,6 +288,20 @@ class WablasIntegrationTest extends TestCase
         $this->assertSame($product->id, $candidate->items[0]->product_id);
         $this->assertSame('KAOS-L', $candidate->items[0]->sku);
         $this->assertSame('ready', $candidate->items[0]->resolution_status);
+
+        // Re-running the same group+date reuses the same run and supersedes the old candidate.
+        $rerunExit = \Illuminate\Support\Facades\Artisan::call('wablas:summarize', [
+            '--date' => '2026-12-14',
+            '--group' => 'G1',
+            '--force' => true,
+        ]);
+        $this->assertSame(0, $rerunExit, \Illuminate\Support\Facades\Artisan::output());
+        $this->assertSame(1, WaSummaryRun::where('group_id', 'G1')->count());
+        $this->assertSame(2, WaOrderCandidate::count());
+        $this->assertSame(1, WaOrderCandidate::where('status', 'superseded')->count());
+
+        $visible = $this->getJson('/api/admin/wa-order-candidates')->assertOk()->json('candidates');
+        $this->assertCount(1, $visible);
     }
 
     public function test_summarize_saves_conversation_summary_even_without_orders_or_products(): void
@@ -633,6 +648,77 @@ class WablasIntegrationTest extends TestCase
             ->assertStatus(422)
             ->assertJsonPath('message', fn ($m) => str_contains($m, 'tidak tersedia'));
         $this->assertDatabaseCount('orders', 0);
+    }
+
+    public function test_summary_can_be_deleted_and_imported_candidates_are_kept_without_run(): void
+    {
+        $order = Order::factory()->create([
+            'checkout_name' => 'Existing',
+            'phone_number' => '081200000000',
+            'qobilah' => 'QOBILAH A',
+            'payment_method' => 'cash',
+            'status' => 'new',
+        ]);
+
+        $run = WaSummaryRun::create([
+            'summary_date' => '2026-12-14',
+            'group_id' => 'G-DEL',
+            'status' => 'completed',
+            'trigger' => 'manual',
+            'summary' => 'Ringkasan',
+            'conversation_summary' => 'Obrolan umum',
+            'order_summary' => 'Pesanan',
+        ]);
+
+        $nonImported = WaOrderCandidate::create([
+            'summary_run_id' => $run->id,
+            'group_id' => 'G-DEL',
+            'candidate_date' => '2026-12-14',
+            'checkout_name' => 'Budi',
+            'status' => 'needs_review',
+        ]);
+        $nonImported->items()->create([
+            'recipient_name' => 'Budi',
+            'quantity' => 1,
+        ]);
+
+        $imported = WaOrderCandidate::create([
+            'summary_run_id' => $run->id,
+            'group_id' => 'G-DEL',
+            'candidate_date' => '2026-12-14',
+            'checkout_name' => 'Existing',
+            'status' => 'imported',
+            'imported_order_id' => $order->id,
+        ]);
+
+        // Clear general conversation summary only.
+        $this->deleteJson("/api/admin/chat-summaries/{$run->id}/conversation-summary")->assertOk();
+        $this->assertDatabaseHas('wa_summary_runs', [
+            'id' => $run->id,
+            'conversation_summary' => null,
+        ]);
+
+        // Delete the whole summary: non-imported candidates removed, imported detached.
+        $this->deleteJson("/api/admin/chat-summaries/{$run->id}")->assertOk();
+        $this->assertDatabaseMissing('wa_summary_runs', ['id' => $run->id]);
+        $this->assertDatabaseMissing('wa_order_candidates', ['id' => $nonImported->id]);
+        $this->assertDatabaseHas('wa_order_candidates', [
+            'id' => $imported->id,
+            'status' => 'imported',
+            'summary_run_id' => null,
+        ]);
+
+        // Imported candidate cannot be deleted; non-imported can.
+        $this->deleteJson("/api/admin/wa-order-candidates/{$imported->id}")->assertStatus(422);
+
+        $deletable = WaOrderCandidate::create([
+            'group_id' => 'G-DEL',
+            'candidate_date' => '2026-12-14',
+            'checkout_name' => 'Hapus Saya',
+            'status' => 'needs_review',
+        ]);
+        $this->deleteJson("/api/admin/wa-order-candidates/{$deletable->id}")->assertOk();
+        $this->assertDatabaseMissing('wa_order_candidates', ['id' => $deletable->id]);
     }
 
     public function test_import_creates_order_and_rollback_restores_stock(): void

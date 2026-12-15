@@ -13,7 +13,7 @@ import {
   Stack,
   Text,
 } from '@chakra-ui/react';
-import { FiRefreshCw, FiPlay, FiEdit3, FiSettings } from 'react-icons/fi';
+import { FiRefreshCw, FiPlay, FiEdit3, FiSettings, FiTrash2 } from 'react-icons/fi';
 import client from '../../api/client';
 import { toaster } from '../../components/ui/toaster';
 
@@ -116,6 +116,55 @@ const AdminChatSummaries: React.FC<AdminChatSummariesProps> = ({
       });
     } finally {
       setSummarizing(false);
+    }
+  };
+
+  const handleDeleteRun = async (run: any) => {
+    if (!window.confirm('Hapus ringkasan ini? Kandidat yang belum diimport akan ikut terhapus; kandidat yang sudah diimport dipertahankan tanpa ringkasan.')) {
+      return;
+    }
+    try {
+      const res = await client.delete(`/admin/chat-summaries/${run.id}`);
+      toaster.create({ title: res.data?.message || 'Ringkasan dihapus', type: 'success' });
+      fetchSummaries();
+      onSummarized?.();
+    } catch (error: any) {
+      toaster.create({
+        title: 'Gagal menghapus ringkasan',
+        description: error?.response?.data?.message || 'Terjadi kesalahan',
+        type: 'error',
+      });
+    }
+  };
+
+  const handleClearConversation = async (run: any) => {
+    if (!window.confirm('Hapus isi ringkasan percakapan umum ini?')) return;
+    try {
+      const res = await client.delete(`/admin/chat-summaries/${run.id}/conversation-summary`);
+      toaster.create({ title: res.data?.message || 'Percakapan umum dihapus', type: 'success' });
+      fetchSummaries();
+    } catch (error: any) {
+      toaster.create({
+        title: 'Gagal menghapus percakapan umum',
+        description: error?.response?.data?.message || 'Terjadi kesalahan',
+        type: 'error',
+      });
+    }
+  };
+
+  const handleDeleteCandidate = async (candidate: any) => {
+    if (!window.confirm('Hapus kandidat pesanan ini?')) return;
+    try {
+      const res = await client.delete(`/admin/wa-order-candidates/${candidate.id}`);
+      toaster.create({ title: res.data?.message || 'Kandidat dihapus', type: 'success' });
+      fetchSummaries();
+      onSummarized?.();
+    } catch (error: any) {
+      toaster.create({
+        title: 'Gagal menghapus kandidat',
+        description: error?.response?.data?.message || 'Terjadi kesalahan',
+        type: 'error',
+      });
     }
   };
 
@@ -223,11 +272,21 @@ const AdminChatSummaries: React.FC<AdminChatSummariesProps> = ({
                       <Badge colorPalette={STATUS_COLORS[run.status] || 'gray'}>{run.status}</Badge>
                       <Badge colorPalette="gray">{run.trigger}</Badge>
                     </HStack>
-                    <Text fontSize="xs" color="gray.500">
-                      {run.group_name || run.group_id || '-'} • {run.message_count} pesan •{' '}
-                      {(run.candidates || []).length} kandidat pesanan
-                      {run.ai_model ? ` • ${run.ai_model}` : ''}
-                    </Text>
+                    <HStack gap={3} align="center" wrap="wrap">
+                      <Text fontSize="xs" color="gray.500">
+                        {run.group_name || run.group_id || '-'} • {run.message_count} pesan •{' '}
+                        {(run.candidates || []).length} kandidat pesanan
+                        {run.ai_model ? ` • ${run.ai_model}` : ''}
+                      </Text>
+                      <Button
+                        size="xs"
+                        colorPalette="red"
+                        variant="ghost"
+                        onClick={() => handleDeleteRun(run)}
+                      >
+                        <FiTrash2 /> Hapus Ringkasan
+                      </Button>
+                    </HStack>
                   </HStack>
 
                   {run.error && (
@@ -256,7 +315,19 @@ const AdminChatSummaries: React.FC<AdminChatSummariesProps> = ({
                     mt={2}
                   >
                     <Box p={3} borderWidth="1px" borderRadius="md" bg="gray.50" mb={{ base: 3, md: 0 }}>
-                      <Text fontWeight="semibold" fontSize="sm" mb={2}>Percakapan Umum</Text>
+                      <HStack justify="space-between" align="center" mb={2}>
+                        <Text fontWeight="semibold" fontSize="sm">Percakapan Umum</Text>
+                        {run.conversation_summary && (
+                          <Button
+                            size="xs"
+                            colorPalette="red"
+                            variant="ghost"
+                            onClick={() => handleClearConversation(run)}
+                          >
+                            <FiTrash2 /> Hapus
+                          </Button>
+                        )}
+                      </HStack>
                       {run.conversation_summary ? (
                         <Text fontSize="sm" whiteSpace="pre-wrap">{run.conversation_summary}</Text>
                       ) : (
@@ -337,6 +408,16 @@ const AdminChatSummaries: React.FC<AdminChatSummariesProps> = ({
                                       Order {candidate.importedOrder.order_number}
                                     </RouterLink>
                                   </ChakraLink>
+                                )}
+                                {candidate.status !== 'imported' && (
+                                  <Button
+                                    size="xs"
+                                    colorPalette="red"
+                                    variant="ghost"
+                                    onClick={() => handleDeleteCandidate(candidate)}
+                                  >
+                                    <FiTrash2 /> Hapus
+                                  </Button>
                                 )}
                               </HStack>
                             </Box>

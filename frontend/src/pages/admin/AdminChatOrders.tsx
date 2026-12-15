@@ -15,7 +15,7 @@ import {
   Textarea,
   Link as ChakraLink,
 } from '@chakra-ui/react';
-import { FiRefreshCw, FiPlay, FiEdit3, FiCheck, FiX, FiCopy, FiDownload, FiRotateCcw } from 'react-icons/fi';
+import { FiRefreshCw, FiPlay, FiEdit3, FiCheck, FiX, FiCopy, FiDownload, FiRotateCcw, FiTrash2 } from 'react-icons/fi';
 import client from '../../api/client';
 import { QOBILAHS } from '../../constants';
 import { toaster } from '../../components/ui/toaster';
@@ -367,6 +367,24 @@ const AdminChatOrders: React.FC<{
     }
   };
 
+  const handleDeleteCandidate = async (candidate: any) => {
+    if (!window.confirm('Hapus kandidat pesanan ini beserta item-itemnya?')) return;
+    try {
+      const res = await client.delete(`/admin/wa-order-candidates/${candidate.id}`);
+      toaster.create({ title: res.data?.message || 'Kandidat dihapus', type: 'success' });
+      if (selected && selected.id === candidate.id) {
+        setSelected(null);
+      }
+      fetchCandidates();
+    } catch (error: any) {
+      toaster.create({
+        title: 'Gagal menghapus kandidat',
+        description: error?.response?.data?.message || 'Terjadi kesalahan',
+        type: 'error',
+      });
+    }
+  };
+
   const confirmAction = (candidate: any, action: string, question: string) => {
     if (!window.confirm(question)) return;
     runAction(candidate, action);
@@ -624,6 +642,16 @@ const AdminChatOrders: React.FC<{
                         }
                       >
                         <FiRotateCcw /> Batalkan Import
+                      </Button>
+                    )}
+                    {candidate.status !== 'imported' && (
+                      <Button
+                        size="xs"
+                        colorPalette="red"
+                        variant="ghost"
+                        onClick={() => handleDeleteCandidate(candidate)}
+                      >
+                        <FiTrash2 /> Hapus
                       </Button>
                     )}
                   </HStack>

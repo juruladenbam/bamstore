@@ -36,6 +36,8 @@ class WaOrderCandidateController extends Controller
 
         if ($request->filled('status')) {
             $query->where('status', $request->status);
+        } else {
+            $query->where('status', '!=', 'superseded');
         }
         if ($request->filled('group_id')) {
             $query->where('group_id', $request->group_id);
@@ -615,6 +617,23 @@ class WaOrderCandidateController extends Controller
             'target' => $target?->fresh(['items.product.variants', 'items.product.skus']),
             'source' => $candidate->fresh(['items.product.variants', 'items.product.skus']),
         ]);
+    }
+
+    public function destroy(WaOrderCandidate $candidate)
+    {
+        if ($candidate->status === 'imported') {
+            return response()->json([
+                'message' => 'Kandidat sudah diimport. Batalkan import terlebih dahulu sebelum menghapus.',
+            ], 422);
+        }
+
+        DB::transaction(function () use ($candidate) {
+            $candidate = WaOrderCandidate::lockForUpdate()->findOrFail($candidate->id);
+            $candidate->items()->delete();
+            $candidate->delete();
+        });
+
+        return response()->json(['message' => 'Kandidat pesanan berhasil dihapus']);
     }
 
     private function completenessError(WaOrderCandidate $candidate): ?string

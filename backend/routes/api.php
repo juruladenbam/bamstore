@@ -105,11 +105,14 @@ Route::middleware('auth:sanctum')->prefix('admin')->group(function () {
         Route::post('/{candidate}/duplicate', [\App\Http\Controllers\Api\Admin\WaOrderCandidateController::class, 'markDuplicate']);
         Route::post('/{candidate}/import', [\App\Http\Controllers\Api\Admin\WaOrderCandidateController::class, 'import']);
         Route::post('/{candidate}/rollback', [\App\Http\Controllers\Api\Admin\WaOrderCandidateController::class, 'rollback']);
+        Route::delete('/{candidate}', [\App\Http\Controllers\Api\Admin\WaOrderCandidateController::class, 'destroy']);
     });
 
     // Chat summaries (daily conversation summaries)
     Route::middleware('permission:manage orders')->prefix('chat-summaries')->group(function () {
         Route::get('/', [\App\Http\Controllers\Api\Admin\WaChatSummaryController::class, 'index']);
+        Route::delete('/{run}', [\App\Http\Controllers\Api\Admin\WaChatSummaryController::class, 'destroy']);
+        Route::delete('/{run}/conversation-summary', [\App\Http\Controllers\Api\Admin\WaChatSummaryController::class, 'clearConversationSummary']);
     });
 
     // User Management

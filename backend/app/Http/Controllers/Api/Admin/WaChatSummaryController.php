@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\WaMonitoredGroup;
+use App\Models\WaOrderCandidate;
 use App\Models\WaSummaryRun;
 use App\Services\WaOrderDuplicateDetector;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class WaChatSummaryController extends Controller
 {
@@ -25,7 +27,8 @@ class WaChatSummaryController extends Controller
         $query = WaSummaryRun::query()
             ->with([
                 'candidates' => function ($q) {
-                    $q->with(['items.product:id,name', 'importedOrder:id,order_number'])
+                    $q->where('status', '!=', 'superseded')
+                        ->with(['items.product:id,name', 'importedOrder:id,order_number'])
                         ->orderBy('id');
                 },
             ])
@@ -87,6 +90,50 @@ class WaChatSummaryController extends Controller
         return response()->json([
             'runs' => $runs,
             'groups' => $groups,
+        ]);
+    }
+
+    public function destroy(WaSummaryRun $run)
+    {
+        $deletedCandidates = 0;
+        $keptImported = 0;
+
+        DB::transaction(function () use ($run, &$deletedCandidates, &$keptImported) {
+            $run = WaSummaryRun::lockForUpdate()->findOrFail($run->id);
+
+            $imported = WaOrderCandidate::where('summary_run_id', $run->id)
+                ->where('status', 'imported')
+                ->get();
+            foreach ($imported as $candidate) {
+                $candidate->update(['summary_run_id' => null]);
+                $keptImported++;
+            }
+
+            $nonImported = WaOrderCandidate::where('summary_run_id', $run->id)->get();
+            foreach ($nonImported as $candidate) {
+                $candidate->items()->delete();
+                $candidate->delete();
+                $deletedCandidates++;
+            }
+
+            $run->delete();
+        });
+
+        return response()->json([
+            'message' => 'Ringkasan berhasil dihapus'
+                . ($keptImported > 0 ? " ({$keptImported} pesanan terimport dipertahankan tanpa ringkasan)" : ''),
+            'deleted_candidates' => $deletedCandidates,
+            'kept_imported' => $keptImported,
+        ]);
+    }
+
+    public function clearConversationSummary(WaSummaryRun $run)
+    {
+        $run->update(['conversation_summary' => null]);
+
+        return response()->json([
+            'message' => 'Ringkasan percakapan umum berhasil dihapus',
+            'run' => $run->fresh(),
         ]);
     }
 }
