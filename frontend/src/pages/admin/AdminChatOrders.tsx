@@ -17,6 +17,7 @@ import {
 } from '@chakra-ui/react';
 import { FiRefreshCw, FiPlay, FiEdit3, FiCheck, FiX, FiCopy, FiDownload, FiRotateCcw } from 'react-icons/fi';
 import client from '../../api/client';
+import { QOBILAHS } from '../../constants';
 import { toaster } from '../../components/ui/toaster';
 import {
   DialogRoot,
@@ -64,6 +65,9 @@ const AdminChatOrders: React.FC<{
   const [selectedItemIds, setSelectedItemIds] = useState<number[]>([]);
   const [moveTargetId, setMoveTargetId] = useState('');
   const [moving, setMoving] = useState(false);
+  const [memberResults, setMemberResults] = useState<any[]>([]);
+  const [suggestionField, setSuggestionField] = useState<'name' | 'phone' | null>(null);
+  const searchTimer = React.useRef<any>(null);
 
   const fetchCandidates = async () => {
     setLoading(true);
@@ -157,6 +161,133 @@ const AdminChatOrders: React.FC<{
     setSelected(JSON.parse(JSON.stringify(candidate)));
     setSelectedItemIds([]);
     setMoveTargetId('');
+    setSuggestionField(null);
+    setMemberResults([]);
+  };
+
+  const searchMembers = (value: string, field: 'name' | 'phone') => {
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    if (value.trim().length > 2) {
+      searchTimer.current = setTimeout(() => {
+        client
+          .get(`/members/search?query=${encodeURIComponent(value.trim())}`)
+          .then((res) => {
+            const results = Array.isArray(res.data) ? res.data : [];
+            setMemberResults(results);
+            setSuggestionField(results.length > 0 ? field : null);
+          })
+          .catch((err) => console.error(err));
+      }, 300);
+    } else {
+      setSuggestionField(null);
+    }
+  };
+
+  const handleCandidateNameChange = (value: string) => {
+    updateSelected('checkout_name', value);
+    searchMembers(value, 'name');
+  };
+
+  const handleCandidatePhoneChange = (value: string) => {
+    updateSelected('phone_number', value);
+    searchMembers(value, 'phone');
+  };
+
+  const selectMemberSuggestion = (member: any) => {
+    setSelected((prev: any) =>
+      prev
+        ? {
+            ...prev,
+            checkout_name: member.name || '',
+            phone_number: member.phone_number || '',
+            qobilah: member.qobilah || QOBILAHS[0],
+          }
+        : prev
+    );
+    setSuggestionField(null);
+  };
+
+  const updateItemProduct = (index: number, productId: number | null) => {
+    setSelected((prev: any) => {
+      if (!prev) return prev;
+      const items = [...prev.items];
+      items[index] = { ...items[index], product_id: productId, variant_ids: [], sku: null };
+      return { ...prev, items };
+    });
+  };
+
+  const toggleVariantForItem = (index: number, variant: any) => {
+    setSelected((prev: any) => {
+      if (!prev) return prev;
+      const items = [...prev.items];
+      const item = items[index];
+      const product = products.find((p: any) => p.id === item.product_id);
+      const type = variant.type || 'General';
+      const sameTypeIds = new Set(
+        (product?.variants || [])
+          .filter((v: any) => (v.type || 'General') === type)
+          .map((v: any) => v.id)
+      );
+      const current: number[] = item.variant_ids || [];
+      const remaining = current.filter((id) => !sameTypeIds.has(id));
+      const wasSelected = current.includes(variant.id);
+      items[index] = {
+        ...item,
+        variant_ids: wasSelected ? remaining : [...remaining, variant.id],
+      };
+      return { ...prev, items };
+    });
+  };
+
+  const validateVariantSelection = (candidate: any): string | null => {
+    const items = candidate.items || [];
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (!item.product_id) continue;
+      const product = products.find((p: any) => p.id === item.product_id);
+      if (!product) continue;
+      const variants = product.variants || [];
+      const selectedIds: number[] = (item.variant_ids || []).map(Number);
+
+      if (variants.length === 0) {
+        if (selectedIds.length > 0) {
+          return `Item #${i + 1}: produk ini tidak memiliki varian.`;
+        }
+        continue;
+      }
+
+      const validIds = variants.map((v: any) => v.id);
+      if (selectedIds.some((id) => !validIds.includes(id))) {
+        return `Item #${i + 1}: pilihan varian tidak valid untuk produk ini.`;
+      }
+
+      const types = Array.from(new Set(variants.map((v: any) => v.type || 'General')));
+      for (const type of types) {
+        const idsOfType = variants
+          .filter((v: any) => (v.type || 'General') === type)
+          .map((v: any) => v.id);
+        const selectedOfType = selectedIds.filter((id) => idsOfType.includes(id));
+        if (selectedOfType.length === 0) {
+          return `Item #${i + 1}: silakan pilih varian ${type}.`;
+        }
+        if (selectedOfType.length > 1) {
+          return `Item #${i + 1}: hanya boleh memilih satu varian untuk ${type}.`;
+        }
+      }
+
+      const sortedSelected = [...selectedIds].sort((a, b) => a - b);
+      const matchingSku = (product.skus || []).find((s: any) => {
+        const ids = [...(s.variant_ids || [])].map(Number).sort((a: number, b: number) => a - b);
+        return (
+          ids.length === sortedSelected.length &&
+          ids.every((val: number, idx: number) => val === sortedSelected[idx])
+        );
+      });
+      if (!matchingSku) {
+        return `Item #${i + 1}: kombinasi varian yang dipilih tidak tersedia.`;
+      }
+    }
+    return null;
   };
 
   useEffect(() => {
@@ -182,21 +313,18 @@ const AdminChatOrders: React.FC<{
     });
   };
 
-  const toggleItemVariant = (index: number, variantId: number, checked: boolean) => {
-    setSelected((prev: any) => {
-      if (!prev) return prev;
-      const items = [...prev.items];
-      const current: number[] = items[index].variant_ids || [];
-      items[index] = {
-        ...items[index],
-        variant_ids: checked ? [...current, variantId] : current.filter((id) => id !== variantId),
-      };
-      return { ...prev, items };
-    });
-  };
 
   const handleSaveSelected = async () => {
     if (!selected) return;
+    const variantError = validateVariantSelection(selected);
+    if (variantError) {
+      toaster.create({
+        title: 'Validasi varian gagal',
+        description: variantError,
+        type: 'error',
+      });
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
@@ -512,29 +640,104 @@ const AdminChatOrders: React.FC<{
             {selected && (
               <Stack gap={4}>
                 <HStack gap={4} wrap="wrap">
-                  <Box flex="1" minW="200px">
+                  <Box flex="1" minW="220px" position="relative">
                     <Text fontSize="sm" fontWeight="medium" mb={1}>Nama Pemesan</Text>
                     <Input
                       value={selected.checkout_name || ''}
-                      onChange={(e) => updateSelected('checkout_name', e.target.value)}
+                      onChange={(e) => handleCandidateNameChange(e.target.value)}
+                      onBlur={() => setTimeout(() => setSuggestionField(null), 200)}
+                      placeholder="Nama pemesan"
+                      autoComplete="off"
                     />
+                    {suggestionField === 'name' && memberResults.length > 0 && (
+                      <Box
+                        position="absolute"
+                        top="100%"
+                        left={0}
+                        right={0}
+                        zIndex={20}
+                        bg="white"
+                        borderWidth="1px"
+                        borderRadius="md"
+                        boxShadow="md"
+                        maxH="200px"
+                        overflowY="auto"
+                      >
+                        {memberResults.map((member, idx) => (
+                          <Box
+                            key={idx}
+                            p={2}
+                            _hover={{ bg: 'gray.100', cursor: 'pointer' }}
+                            onClick={() => selectMemberSuggestion(member)}
+                          >
+                            <Text fontWeight="bold" fontSize="sm">{member.name}</Text>
+                            <Text fontSize="xs" color="gray.600">
+                              {member.phone_number ? `${member.phone_number} - ` : ''}{member.qobilah || ''}
+                            </Text>
+                          </Box>
+                        ))}
+                      </Box>
+                    )}
                   </Box>
-                  <Box flex="1" minW="200px">
+                  <Box flex="1" minW="220px" position="relative">
                     <Text fontSize="sm" fontWeight="medium" mb={1}>Nomor HP</Text>
                     <Input
                       value={selected.phone_number || ''}
-                      onChange={(e) => updateSelected('phone_number', e.target.value)}
+                      onChange={(e) => handleCandidatePhoneChange(e.target.value)}
+                      onBlur={() => setTimeout(() => setSuggestionField(null), 200)}
                       placeholder="08xxxxxxxxxx"
+                      autoComplete="off"
                     />
+                    {suggestionField === 'phone' && memberResults.length > 0 && (
+                      <Box
+                        position="absolute"
+                        top="100%"
+                        left={0}
+                        right={0}
+                        zIndex={20}
+                        bg="white"
+                        borderWidth="1px"
+                        borderRadius="md"
+                        boxShadow="md"
+                        maxH="200px"
+                        overflowY="auto"
+                      >
+                        {memberResults.map((member, idx) => (
+                          <Box
+                            key={idx}
+                            p={2}
+                            _hover={{ bg: 'gray.100', cursor: 'pointer' }}
+                            onClick={() => selectMemberSuggestion(member)}
+                          >
+                            <Text fontWeight="bold" fontSize="sm">
+                              {member.phone_number || 'Tidak ada nomor'}
+                            </Text>
+                            <Text fontSize="xs" color="gray.600">
+                              {member.name} - {member.qobilah || ''}
+                            </Text>
+                          </Box>
+                        ))}
+                      </Box>
+                    )}
                   </Box>
                 </HStack>
                 <HStack gap={4} wrap="wrap">
                   <Box flex="1" minW="200px">
                     <Text fontSize="sm" fontWeight="medium" mb={1}>Qobilah</Text>
-                    <Input
-                      value={selected.qobilah || ''}
-                      onChange={(e) => updateSelected('qobilah', e.target.value)}
-                    />
+                    <NativeSelect.Root>
+                      <NativeSelect.Field
+                        value={selected.qobilah || ''}
+                        onChange={(e) => updateSelected('qobilah', e.target.value || null)}
+                      >
+                        <option value="">-- Pilih Qobilah --</option>
+                        {selected.qobilah && !QOBILAHS.includes(selected.qobilah) && (
+                          <option value={selected.qobilah}>{selected.qobilah}</option>
+                        )}
+                        {QOBILAHS.map((q) => (
+                          <option key={q} value={q}>{q}</option>
+                        ))}
+                      </NativeSelect.Field>
+                    </NativeSelect.Root>
                   </Box>
                   <Box flex="1" minW="200px">
                     <Text fontSize="sm" fontWeight="medium" mb={1}>Metode Pembayaran</Text>
@@ -657,9 +860,8 @@ const AdminChatOrders: React.FC<{
                               <NativeSelect.Field
                                 value={item.product_id || ''}
                                 onChange={(e) =>
-                                  updateSelectedItem(
+                                  updateItemProduct(
                                     index,
-                                    'product_id',
                                     e.target.value ? Number(e.target.value) : null
                                   )
                                 }
@@ -702,25 +904,39 @@ const AdminChatOrders: React.FC<{
 
                         {variants.length > 0 && (
                           <Box>
-                            <Text fontSize="xs" fontWeight="medium" mb={1}>Varian</Text>
-                            <HStack gap={4} wrap="wrap">
-                              {variants.map((variant: any) => {
-                                const checked = (item.variant_ids || []).includes(variant.id);
-                                return (
-                                  <Checkbox.Root
-                                    key={variant.id}
-                                    checked={checked}
-                                    onCheckedChange={(e) =>
-                                      toggleItemVariant(index, variant.id, !!e.checked)
-                                    }
-                                  >
-                                    <Checkbox.HiddenInput />
-                                    <Checkbox.Control><Checkbox.Indicator /></Checkbox.Control>
-                                    <Checkbox.Label fontSize="sm">{variant.name}</Checkbox.Label>
-                                  </Checkbox.Root>
-                                );
-                              })}
-                            </HStack>
+                            <Text fontSize="xs" fontWeight="medium" mb={1}>
+                              Varian (pilih satu per tipe)
+                            </Text>
+                            <Stack gap={3}>
+                              {Object.entries(
+                                variants.reduce((acc: Record<string, any[]>, v: any) => {
+                                  const type = v.type || 'General';
+                                  if (!acc[type]) acc[type] = [];
+                                  acc[type].push(v);
+                                  return acc;
+                                }, {})
+                              ).map(([type, variantsOfType]) => (
+                                <Box key={type}>
+                                  <Text fontSize="xs" color="gray.600" mb={1}>{type}</Text>
+                                  <HStack gap={2} wrap="wrap">
+                                    {(variantsOfType as any[]).map((variant: any) => {
+                                      const isSelected = (item.variant_ids || []).includes(variant.id);
+                                      return (
+                                        <Button
+                                          key={variant.id}
+                                          size="xs"
+                                          variant={isSelected ? 'solid' : 'outline'}
+                                          colorPalette={isSelected ? 'teal' : 'gray'}
+                                          onClick={() => toggleVariantForItem(index, variant)}
+                                        >
+                                          {variant.name}
+                                        </Button>
+                                      );
+                                    })}
+                                  </HStack>
+                                </Box>
+                              ))}
+                            </Stack>
                           </Box>
                         )}
                         {item.sku && (

@@ -483,6 +483,102 @@ class WablasIntegrationTest extends TestCase
         $this->assertSame('needs_review', WaOrderCandidate::findOrFail($newId)->status);
     }
 
+    public function test_candidate_variant_selection_is_validated_like_storefront(): void
+    {
+        $product = Product::factory()->create(['base_price' => 50000, 'is_active' => true]);
+        $variantL = ProductVariant::create([
+            'product_id' => $product->id,
+            'name' => 'L',
+            'type' => 'ukuran',
+            'price_adjustment' => 0,
+        ]);
+        $variantXL = ProductVariant::create([
+            'product_id' => $product->id,
+            'name' => 'XL',
+            'type' => 'ukuran',
+            'price_adjustment' => 10000,
+        ]);
+        ProductSku::create([
+            'product_id' => $product->id,
+            'sku' => 'TEST-L',
+            'price' => 50000,
+            'stock' => 5,
+            'variant_ids' => [$variantL->id],
+        ]);
+
+        $candidate = WaOrderCandidate::create([
+            'group_id' => 'G-VARIANT',
+            'candidate_date' => '2026-12-14',
+            'checkout_name' => 'Budi',
+            'phone_number' => '081234567890',
+            'qobilah' => 'QOBILAH A',
+            'payment_method' => 'cash',
+            'status' => 'needs_review',
+        ]);
+        $item = $candidate->items()->create([
+            'product_id' => $product->id,
+            'recipient_name' => 'Budi',
+            'quantity' => 1,
+        ]);
+
+        // Missing required variant type.
+        $this->putJson("/api/admin/wa-order-candidates/{$candidate->id}", [
+            'items' => [[
+                'id' => $item->id,
+                'product_id' => $product->id,
+                'recipient_name' => 'Budi',
+                'quantity' => 1,
+                'variant_ids' => [],
+            ]],
+        ])->assertStatus(422)->assertJsonPath('message', fn ($m) => str_contains($m, 'Silakan pilih varian ukuran'));
+
+        // More than one variant for the same type.
+        $this->putJson("/api/admin/wa-order-candidates/{$candidate->id}", [
+            'items' => [[
+                'id' => $item->id,
+                'product_id' => $product->id,
+                'recipient_name' => 'Budi',
+                'quantity' => 1,
+                'variant_ids' => [$variantL->id, $variantXL->id],
+            ]],
+        ])->assertStatus(422);
+
+        // Combination without matching SKU is rejected.
+        $this->putJson("/api/admin/wa-order-candidates/{$candidate->id}", [
+            'items' => [[
+                'id' => $item->id,
+                'product_id' => $product->id,
+                'recipient_name' => 'Budi',
+                'quantity' => 1,
+                'variant_ids' => [$variantXL->id],
+            ]],
+        ])->assertStatus(422)->assertJsonPath('message', fn ($m) => str_contains($m, 'tidak tersedia'));
+
+        // Valid combination is saved with its resolved SKU.
+        $this->putJson("/api/admin/wa-order-candidates/{$candidate->id}", [
+            'items' => [[
+                'id' => $item->id,
+                'product_id' => $product->id,
+                'recipient_name' => 'Budi',
+                'quantity' => 1,
+                'variant_ids' => [$variantL->id],
+            ]],
+        ])->assertOk();
+        $this->assertDatabaseHas('wa_order_candidate_items', [
+            'id' => $item->id,
+            'sku' => 'TEST-L',
+            'resolution_status' => 'ready',
+        ]);
+
+        // Import also rejects an invalid variant combination.
+        $item->update(['variant_ids' => [$variantXL->id], 'sku' => null, 'resolution_status' => 'ready']);
+        $candidate->update(['status' => 'approved']);
+        $this->postJson("/api/admin/wa-order-candidates/{$candidate->id}/import")
+            ->assertStatus(422)
+            ->assertJsonPath('message', fn ($m) => str_contains($m, 'tidak tersedia'));
+        $this->assertDatabaseCount('orders', 0);
+    }
+
     public function test_import_creates_order_and_rollback_restores_stock(): void
     {
         $product = Product::factory()->create(['base_price' => 50000, 'is_active' => true]);

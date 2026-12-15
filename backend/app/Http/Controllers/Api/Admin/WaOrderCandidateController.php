@@ -8,13 +8,16 @@ use App\Models\ProductSku;
 use App\Models\WaOrderCandidate;
 use App\Models\WaOrderCandidateItem;
 use App\Services\OrderImportService;
+use App\Services\ProductVariantValidator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class WaOrderCandidateController extends Controller
 {
-    public function __construct(private OrderImportService $importService)
-    {
+    public function __construct(
+        private OrderImportService $importService,
+        private ProductVariantValidator $variantValidator
+    ) {
     }
 
     public function index(Request $request)
@@ -86,7 +89,7 @@ class WaOrderCandidateController extends Controller
                 $candidate->fill(collect($validated)->except('items')->all());
                 $candidate->save();
 
-                foreach ($validated['items'] ?? [] as $itemData) {
+                foreach ($validated['items'] ?? [] as $itemIndex => $itemData) {
                     if (!empty($itemData['id'])) {
                         $item = WaOrderCandidateItem::where('candidate_id', $candidate->id)
                             ->findOrFail($itemData['id']);
@@ -108,31 +111,14 @@ class WaOrderCandidateController extends Controller
                     $product = $productId ? Product::with('variants', 'skus')->find($productId) : null;
 
                     if ($product) {
-                        $validVariantIds = $product->variants->pluck('id')->all();
-                        $variantIds = array_values(array_filter(
-                            $variantIds,
-                            fn ($id) => in_array($id, $validVariantIds, true)
-                        ));
-                        sort($variantIds);
-
-                        $matchedSku = $product->skus->first(function ($s) use ($variantIds) {
-                            $ids = $s->variant_ids ?? [];
-                            sort($ids);
-
-                            return $ids == $variantIds;
-                        });
-
-                        if ($skuCode) {
-                            $givenSku = $product->skus->first(
-                                fn ($s) => strcasecmp((string) $s->sku, (string) $skuCode) === 0
-                            );
-                            $skuCode = $givenSku?->sku;
-                            if (!$givenSku && $matchedSku) {
-                                $skuCode = $matchedSku->sku;
-                            }
-                        } elseif ($matchedSku) {
-                            $skuCode = $matchedSku->sku;
+                        try {
+                            $resolved = $this->variantValidator->resolve($product, $variantIds);
+                        } catch (\RuntimeException $e) {
+                            throw new \RuntimeException('Item #' . ($itemIndex + 1) . ': ' . $e->getMessage());
                         }
+
+                        $variantIds = $resolved['variant_ids'];
+                        $skuCode = $resolved['sku']?->sku;
                     } else {
                         $productId = null;
                         $variantIds = [];
@@ -158,6 +144,8 @@ class WaOrderCandidateController extends Controller
             });
         } catch (\Illuminate\Database\Eloquent\ModelNotFoundException) {
             return response()->json(['message' => 'Item kandidat tidak ditemukan.'], 422);
+        } catch (\RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
         }
 
         return response()->json([

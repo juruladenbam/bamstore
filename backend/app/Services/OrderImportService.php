@@ -6,16 +6,16 @@ use App\Events\NewOrderReceived;
 use App\Models\MemberDataPool;
 use App\Models\Order;
 use App\Models\Product;
-use App\Models\ProductSku;
-use App\Models\ProductVariant;
 use App\Models\User;
 use App\Models\WaOrderCandidate;
 use Illuminate\Support\Facades\DB;
 
 class OrderImportService
 {
-    public function __construct(private OrderEditService $orderEditService)
-    {
+    public function __construct(
+        private OrderEditService $orderEditService,
+        private ProductVariantValidator $variantValidator
+    ) {
     }
 
     public function import(WaOrderCandidate $candidate, User $editor): Order
@@ -73,27 +73,19 @@ class OrderImportService
                 $variantIds = array_map('intval', $item->variant_ids ?? []);
                 sort($variantIds);
 
-                $variants = ProductVariant::whereIn('id', $variantIds)
-                    ->where('product_id', $product->id)
-                    ->get();
-
-                if ($variants->count() !== count($variantIds)) {
-                    throw new \RuntimeException("Varian tidak valid untuk produk {$product->name}.");
+                try {
+                    $resolved = $this->variantValidator->resolve($product, $variantIds, true);
+                } catch (\RuntimeException $e) {
+                    throw new \RuntimeException($e->getMessage());
                 }
+
+                $variants = $resolved['variants'];
+                $variantIds = $resolved['variant_ids'];
+                $sku = $resolved['sku'];
 
                 $variantAdjustment = $variants->sum('price_adjustment');
                 $unitPrice = (float) $product->base_price + (float) $variantAdjustment;
                 $skuCode = null;
-
-                $productSkus = ProductSku::where('product_id', $product->id)
-                    ->lockForUpdate()
-                    ->get();
-                $sku = $productSkus->first(function ($s) use ($variantIds) {
-                    $ids = $s->variant_ids ?? [];
-                    sort($ids);
-
-                    return $ids == $variantIds;
-                });
 
                 if ($sku) {
                     if ((int) $sku->stock < $quantity) {
