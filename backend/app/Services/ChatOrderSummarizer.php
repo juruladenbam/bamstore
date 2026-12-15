@@ -67,7 +67,7 @@ class ChatOrderSummarizer
                 'status' => 'processing',
                 'trigger' => $trigger,
                 'ai_provider' => $settings['ai_provider'] ?: 'gemini',
-                'ai_model' => $settings['ai_model'] ?: 'gemini-2.5-flash',
+                'ai_model' => $settings['ai_model'] ?: 'gemini-3.8-flash',
                 'prompt_version' => self::PROMPT_VERSION,
                 'started_at' => now(),
             ]);
@@ -250,7 +250,7 @@ class ChatOrderSummarizer
             (string) ($settings['wablas_message_template'] ?? '')
         );
 
-        $client = new GeminiClient($apiKey, $settings['ai_model'] ?: 'gemini-2.5-flash');
+        $client = new GeminiClient($apiKey, $settings['ai_model'] ?: 'gemini-3.8-flash');
         $result = $client->generateJson($systemPrompt, $userPrompt, self::responseSchema());
 
         $data = $result['data'];

@@ -43,7 +43,7 @@ const WablasIntegrationSettings: React.FC = () => {
     ai_enabled: false,
     ai_provider: 'gemini',
     ai_api_key: '',
-    ai_model: 'gemini-2.5-flash',
+    ai_model: 'gemini-3.8-flash',
     ai_redact_phone: true,
     ai_redact_name: false,
     ai_redact_qobilah: false,
@@ -151,7 +151,7 @@ const WablasIntegrationSettings: React.FC = () => {
         wablas_monitored_products: monitored,
         ai_enabled: !!form.ai_enabled,
         ai_provider: form.ai_provider || 'gemini',
-        ai_model: form.ai_model || 'gemini-2.5-flash',
+        ai_model: form.ai_model || 'gemini-3.8-flash',
         ai_redact_phone: !!form.ai_redact_phone,
         ai_redact_name: !!form.ai_redact_name,
         ai_redact_qobilah: !!form.ai_redact_qobilah,
@@ -446,7 +446,7 @@ const WablasIntegrationSettings: React.FC = () => {
                 <Input
                   value={form.ai_model}
                   onChange={(e) => updateField('ai_model', e.target.value)}
-                  placeholder="gemini-2.5-flash"
+                  placeholder="gemini-3.8-flash"
                 />
               </Box>
             </HStack>

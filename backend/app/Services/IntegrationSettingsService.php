@@ -29,7 +29,7 @@ class IntegrationSettingsService
         'ai_enabled' => false,
         'ai_provider' => 'gemini',
         'ai_api_key' => '',
-        'ai_model' => 'gemini-2.5-flash',
+        'ai_model' => 'gemini-3.8-flash',
         'ai_redact_phone' => true,
         'ai_redact_name' => false,
         'ai_redact_qobilah' => false,

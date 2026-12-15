@@ -157,7 +157,8 @@ class IntegrationSettingController extends Controller
             : $settings['ai_api_key']));
         $model = trim((string) ($request->filled('ai_model')
             ? $request->input('ai_model')
-            : $settings['ai_model'])) ?: 'gemini-2.5-flash';
+            : $settings['ai_model'])) ?: 'gemini-3.8-flash';
+        $model = preg_replace('#^models/#', '', $model) ?: 'gemini-3.8-flash';
 
         if ($apiKey === '') {
             return response()->json(['success' => false, 'message' => 'API key Gemini belum diisi'], 422);

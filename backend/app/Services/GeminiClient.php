@@ -8,8 +8,9 @@ class GeminiClient
 {
     public function __construct(
         private string $apiKey,
-        private string $model = 'gemini-2.5-flash'
+        private string $model = 'gemini-3.8-flash'
     ) {
+        $this->model = preg_replace('#^models/#', '', trim($this->model)) ?: 'gemini-3.8-flash';
     }
 
     /**
