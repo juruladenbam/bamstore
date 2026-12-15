@@ -149,9 +149,16 @@ const AdminChatOrders: React.FC<{
         setSelected(null);
       }
     } catch (error: any) {
+      const data = error?.response?.data;
+      if (action === 'import' && data?.requires_confirmation && !body?.force) {
+        if (window.confirm(`${data.message}\n\nTetap lanjutkan import?`)) {
+          return runAction(candidate, action, { ...body, force: true });
+        }
+        return;
+      }
       toaster.create({
         title: 'Gagal',
-        description: error?.response?.data?.message || 'Terjadi kesalahan',
+        description: data?.message || 'Terjadi kesalahan',
         type: 'error',
       });
     }
@@ -483,9 +490,15 @@ const AdminChatOrders: React.FC<{
                         {candidate.checkout_name || '(Tanpa nama)'}
                       </Heading>
                       {renderStatus(candidate.status)}
-                      {candidate.duplicate_flag && (
+                      {candidate.duplicate_flag && candidate.duplicate_of_order_id ? (
+                        <Badge colorPalette="red">
+                          Sudah ada di pesanan{candidate.matched_order_number ? ` ${candidate.matched_order_number}` : ''}
+                        </Badge>
+                      ) : candidate.duplicate_flag ? (
                         <Badge colorPalette="red">Kemungkinan duplikat</Badge>
-                      )}
+                      ) : candidate.status !== 'imported' && candidate.status !== 'superseded' ? (
+                        <Badge colorPalette="gray" variant="subtle">Belum diinput</Badge>
+                      ) : null}
                       {candidate.format_source && (
                         <Badge colorPalette="gray">{candidate.format_source}</Badge>
                       )}

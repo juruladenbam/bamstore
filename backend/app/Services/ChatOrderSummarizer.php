@@ -20,8 +20,10 @@ class ChatOrderSummarizer
 {
     public const PROMPT_VERSION = 'v1';
 
-    public function __construct(private IntegrationSettingsService $settings)
-    {
+    public function __construct(
+        private IntegrationSettingsService $settings,
+        private WaOrderDuplicateDetector $duplicateDetector
+    ) {
     }
 
     public function summarize(string $groupId, Carbon $date, string $trigger = 'manual', bool $force = false): WaSummaryRun
@@ -394,7 +396,7 @@ class ChatOrderSummarizer
             $candidate->update(['ai_notes' => implode(' ', array_unique($aiNotes))]);
         }
 
-        $this->detectDuplicates($candidate);
+        $this->duplicateDetector->detect($candidate);
 
         return $candidate->fresh('items');
     }

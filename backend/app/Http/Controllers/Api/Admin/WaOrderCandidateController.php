@@ -9,6 +9,7 @@ use App\Models\WaOrderCandidate;
 use App\Models\WaOrderCandidateItem;
 use App\Services\OrderImportService;
 use App\Services\ProductVariantValidator;
+use App\Services\WaOrderDuplicateDetector;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -16,7 +17,8 @@ class WaOrderCandidateController extends Controller
 {
     public function __construct(
         private OrderImportService $importService,
-        private ProductVariantValidator $variantValidator
+        private ProductVariantValidator $variantValidator,
+        private WaOrderDuplicateDetector $duplicateDetector
     ) {
     }
 
@@ -53,6 +55,15 @@ class WaOrderCandidateController extends Controller
             ->orderByDesc('id')
             ->limit(200)
             ->get();
+
+        foreach ($candidates as $candidate) {
+            $detection = $this->duplicateDetector->detect($candidate);
+            $candidate->setAttribute('matched_order_number', $detection['order_number']);
+            $candidate->setAttribute('duplicate_flag', $detection['duplicate_flag']);
+            $candidate->setAttribute('duplicate_reason', $detection['reason']);
+            $candidate->setAttribute('duplicate_of_order_id', $detection['order_id']);
+            $candidate->setAttribute('duplicate_of_candidate_id', $detection['candidate_id']);
+        }
 
         return response()->json([
             'candidates' => $candidates,
@@ -234,6 +245,15 @@ class WaOrderCandidateController extends Controller
 
     public function import(Request $request, WaOrderCandidate $candidate)
     {
+        $detection = $this->duplicateDetector->detect($candidate);
+        if ($detection['duplicate_flag'] && !$request->boolean('force')) {
+            return response()->json([
+                'message' => ($detection['reason'] ?: 'Kandidat ini terdeteksi duplikat.') . ' Yakin tetap import?',
+                'requires_confirmation' => true,
+                'duplicate' => $detection,
+            ], 422);
+        }
+
         try {
             $order = $this->importService->import($candidate, $request->user());
         } catch (\Throwable $e) {

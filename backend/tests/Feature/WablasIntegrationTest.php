@@ -483,6 +483,62 @@ class WablasIntegrationTest extends TestCase
         $this->assertSame('needs_review', WaOrderCandidate::findOrFail($newId)->status);
     }
 
+    public function test_summary_candidate_detects_existing_order_and_blocks_duplicate_import(): void
+    {
+        $product = Product::factory()->create(['is_active' => true]);
+
+        $order = Order::factory()->create([
+            'checkout_name' => 'Anas',
+            'phone_number' => '081299999999',
+            'qobilah' => 'QOBILAH A',
+            'payment_method' => 'cash',
+            'status' => 'paid',
+            'total_amount' => 50000,
+            'grand_total' => 50000,
+            'created_at' => Carbon::parse('2026-12-14 10:00:00'),
+        ]);
+        $order->items()->create([
+            'product_id' => $product->id,
+            'recipient_name' => 'Anas',
+            'unit_price_at_order' => 50000,
+            'quantity' => 1,
+        ]);
+
+        $candidate = WaOrderCandidate::create([
+            'group_id' => 'G-DUP',
+            'candidate_date' => '2026-12-14',
+            'checkout_name' => 'Anas',
+            'phone_number' => null,
+            'qobilah' => 'QOBILAH A',
+            'payment_method' => 'cash',
+            'status' => 'needs_review',
+        ]);
+        $candidate->items()->create([
+            'product_id' => $product->id,
+            'recipient_name' => 'Anas',
+            'quantity' => 1,
+        ]);
+
+        // Listing refreshes duplicate detection against existing orders (name + item match).
+        $list = $this->getJson('/api/admin/wa-order-candidates');
+        $list->assertOk();
+        $row = collect($list->json('candidates'))->firstWhere('id', $candidate->id);
+        $this->assertTrue($row['duplicate_flag']);
+        $this->assertSame($order->id, $row['duplicate_of_order_id']);
+        $this->assertDatabaseHas('wa_order_candidates', [
+            'id' => $candidate->id,
+            'duplicate_flag' => 1,
+            'duplicate_of_order_id' => $order->id,
+        ]);
+
+        // Import is blocked until admin confirms duplicate override.
+        $candidate->update(['phone_number' => '081234567890', 'status' => 'approved']);
+        $this->postJson("/api/admin/wa-order-candidates/{$candidate->id}/import")
+            ->assertStatus(422)
+            ->assertJsonPath('requires_confirmation', true);
+        $this->assertDatabaseCount('orders', 1);
+    }
+
     public function test_candidate_variant_selection_is_validated_like_storefront(): void
     {
         $product = Product::factory()->create(['base_price' => 50000, 'is_active' => true]);

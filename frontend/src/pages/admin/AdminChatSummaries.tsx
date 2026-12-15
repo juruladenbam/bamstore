@@ -286,15 +286,40 @@ const AdminChatSummaries: React.FC<AdminChatSummariesProps> = ({
                                   {candidate.checkout_name || '(Tanpa nama)'}
                                   {candidate.phone_number ? ` • ${candidate.phone_number}` : ''}
                                 </Text>
-                                <Badge colorPalette={CANDIDATE_COLORS[candidate.status] || 'gray'}>
-                                  {candidate.status}
-                                </Badge>
+                                <HStack gap={2} wrap="wrap">
+                                  {candidate.status === 'imported' && (
+                                    <Badge colorPalette="teal">Sudah diinput</Badge>
+                                  )}
+                                  {candidate.duplicate_flag && candidate.duplicate_of_order_id && (
+                                    <Badge colorPalette="red">
+                                      Sudah ada di pesanan{candidate.matched_order_number ? ` ${candidate.matched_order_number}` : ''}
+                                    </Badge>
+                                  )}
+                                  {!candidate.duplicate_flag &&
+                                    candidate.status !== 'imported' &&
+                                    candidate.status !== 'superseded' && (
+                                      <Badge colorPalette="gray" variant="subtle">Belum diinput</Badge>
+                                    )}
+                                  <Badge colorPalette={CANDIDATE_COLORS[candidate.status] || 'gray'}>
+                                    {candidate.status}
+                                  </Badge>
+                                </HStack>
                               </HStack>
                               <Text fontSize="xs" color="gray.600" mt={1}>
                                 {(candidate.items || []).map((item: any) => (
                                   `${item.quantity}x ${item.product?.name || item.matched_name || '(produk belum dipilih)'} → ${item.recipient_name || '-'}`
                                 )).join('; ') || 'Tanpa item'}
                               </Text>
+                              {candidate.duplicate_flag && candidate.duplicate_reason && (
+                                <Text fontSize="xs" color="red.600" mt={1}>{candidate.duplicate_reason}</Text>
+                              )}
+                              {candidate.duplicate_of_order_id && (
+                                <ChakraLink asChild fontSize="xs" color="red.600" textDecoration="underline">
+                                  <RouterLink to={`/admin/orders/${candidate.duplicate_of_order_id}`}>
+                                    Lihat pesanan {candidate.matched_order_number || `#${candidate.duplicate_of_order_id}`}
+                                  </RouterLink>
+                                </ChakraLink>
+                              )}
                               <HStack mt={2} gap={2} wrap="wrap">
                                 {onReviewCandidate && candidate.status !== 'imported' && (
                                   <Button

@@ -5,10 +5,14 @@ namespace App\Http\Controllers\Api\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\WaMonitoredGroup;
 use App\Models\WaSummaryRun;
+use App\Services\WaOrderDuplicateDetector;
 use Illuminate\Http\Request;
 
 class WaChatSummaryController extends Controller
 {
+    public function __construct(private WaOrderDuplicateDetector $duplicateDetector)
+    {
+    }
     public function index(Request $request)
     {
         $validated = $request->validate([
@@ -49,6 +53,15 @@ class WaChatSummaryController extends Controller
 
         foreach ($runs as $run) {
             $run->setAttribute('group_name', $groupNames[$run->group_id] ?? null);
+
+            foreach ($run->candidates as $candidate) {
+                $detection = $this->duplicateDetector->detect($candidate);
+                $candidate->setAttribute('matched_order_number', $detection['order_number']);
+                $candidate->setAttribute('duplicate_flag', $detection['duplicate_flag']);
+                $candidate->setAttribute('duplicate_reason', $detection['reason']);
+                $candidate->setAttribute('duplicate_of_order_id', $detection['order_id']);
+                $candidate->setAttribute('duplicate_of_candidate_id', $detection['candidate_id']);
+            }
         }
 
         $groups = WaMonitoredGroup::query()
