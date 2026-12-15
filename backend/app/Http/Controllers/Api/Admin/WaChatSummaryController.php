@@ -43,32 +43,37 @@ class WaChatSummaryController extends Controller
 
         $runs = $query->limit(100)->get();
 
-        $groupNames = WaSummaryRun::query()
-            ->select('group_id', 'group_name')
-            ->whereNotNull('group_id')
-            ->latest('id')
+        $groupNames = WaMonitoredGroup::query()
+            ->pluck('name', 'group_id')
+            ->all();
+
+        foreach ($runs as $run) {
+            $run->setAttribute('group_name', $groupNames[$run->group_id] ?? null);
+        }
+
+        $groups = WaMonitoredGroup::query()
+            ->orderBy('name')
             ->get()
-            ->unique('group_id')
-            ->map(fn ($run) => [
-                'group_id' => $run->group_id,
-                'name' => $run->group_name ?: $run->group_id,
+            ->map(fn ($group) => [
+                'group_id' => $group->group_id,
+                'name' => $group->name ?: $group->group_id,
             ])
             ->values();
 
-        if ($groupNames->isEmpty()) {
-            $groupNames = WaMonitoredGroup::query()
-                ->orderBy('name')
-                ->get()
-                ->map(fn ($group) => [
-                    'group_id' => $group->group_id,
-                    'name' => $group->name ?: $group->group_id,
+        if ($groups->isEmpty()) {
+            $groups = $runs->pluck('group_id')
+                ->filter()
+                ->unique()
+                ->map(fn ($groupId) => [
+                    'group_id' => $groupId,
+                    'name' => $groupId,
                 ])
                 ->values();
         }
 
         return response()->json([
             'runs' => $runs,
-            'groups' => $groupNames,
+            'groups' => $groups,
         ]);
     }
 }
