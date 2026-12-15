@@ -168,7 +168,9 @@ class IntegrationSettingController extends Controller
             . rawurlencode($model) . ':generateContent';
 
         try {
-            $response = Http::timeout(30)
+            $response = Http::timeout(60)
+                ->connectTimeout(15)
+                ->withOptions(['force_ip_resolve' => 'v4'])
                 ->acceptJson()
                 ->post($url . '?key=' . urlencode($apiKey), [
                     'contents' => [
@@ -181,9 +183,11 @@ class IntegrationSettingController extends Controller
                     ],
                 ]);
         } catch (\Throwable $e) {
+            $safeMessage = preg_replace('/([?&]key=)[^&\s]+/i', '$1***', $e->getMessage()) ?? 'Koneksi gagal';
+
             return response()->json([
                 'success' => false,
-                'message' => 'Tidak dapat terhubung ke Gemini: ' . $e->getMessage(),
+                'message' => 'Tidak dapat terhubung ke Gemini: ' . $safeMessage,
             ], 422);
         }
 

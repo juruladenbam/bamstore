@@ -21,22 +21,29 @@ class GeminiClient
         $url = 'https://generativelanguage.googleapis.com/v1beta/models/'
             . rawurlencode($this->model) . ':generateContent?key=' . urlencode($this->apiKey);
 
-        $response = Http::timeout(120)
-            ->connectTimeout(15)
-            ->acceptJson()
-            ->post($url, [
-                'system_instruction' => [
-                    'parts' => [['text' => $systemPrompt]],
-                ],
-                'contents' => [
-                    ['role' => 'user', 'parts' => [['text' => $userPrompt]]],
-                ],
-                'generationConfig' => [
-                    'responseMimeType' => 'application/json',
-                    'responseSchema' => $responseSchema,
-                    'temperature' => 0.1,
-                ],
-            ]);
+        try {
+            $response = Http::timeout(60)
+                ->connectTimeout(15)
+                ->withOptions(['force_ip_resolve' => 'v4'])
+                ->acceptJson()
+                ->post($url, [
+                    'system_instruction' => [
+                        'parts' => [['text' => $systemPrompt]],
+                    ],
+                    'contents' => [
+                        ['role' => 'user', 'parts' => [['text' => $userPrompt]]],
+                    ],
+                    'generationConfig' => [
+                        'responseMimeType' => 'application/json',
+                        'responseSchema' => $responseSchema,
+                        'temperature' => 0.1,
+                    ],
+                ]);
+        } catch (\Throwable $e) {
+            $message = preg_replace('/([?&]key=)[^&\s]+/i', '$1***', $e->getMessage()) ?? 'Koneksi gagal';
+
+            throw new \RuntimeException('Tidak dapat terhubung ke Gemini: ' . $message);
+        }
 
         $body = $response->json();
         if (!$response->successful() || !is_array($body)) {
