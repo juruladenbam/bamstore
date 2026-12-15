@@ -418,6 +418,71 @@ class WablasIntegrationTest extends TestCase
         $this->assertDatabaseCount('wa_order_candidates', 4);
     }
 
+    public function test_candidate_items_can_be_moved_to_new_or_existing_order(): void
+    {
+        $product = Product::factory()->create(['is_active' => true]);
+
+        $source = WaOrderCandidate::create([
+            'group_id' => 'G-MOVE',
+            'candidate_date' => '2026-12-14',
+            'checkout_name' => 'Koordinator',
+            'payment_method' => 'cash',
+            'status' => 'approved',
+        ]);
+        $itemHikam = $source->items()->create([
+            'product_id' => $product->id,
+            'recipient_name' => 'Hikam',
+            'quantity' => 1,
+        ]);
+        $itemSadra = $source->items()->create([
+            'product_id' => $product->id,
+            'recipient_name' => 'Sadra',
+            'quantity' => 1,
+        ]);
+        $itemAnas = $source->items()->create([
+            'product_id' => $product->id,
+            'recipient_name' => 'Anas',
+            'quantity' => 1,
+        ]);
+
+        // Move one item into a brand-new order.
+        $newOrder = $this->postJson("/api/admin/wa-order-candidates/{$source->id}/move-items", [
+            'item_ids' => [$itemSadra->id],
+        ]);
+        $newOrder->assertOk();
+        $newId = $newOrder->json('target.id');
+        $this->assertNotSame($source->id, $newId);
+        $this->assertDatabaseHas('wa_order_candidates', [
+            'id' => $newId,
+            'checkout_name' => 'Sadra',
+            'status' => 'needs_review',
+        ]);
+        $this->assertDatabaseHas('wa_order_candidate_items', [
+            'id' => $itemSadra->id,
+            'candidate_id' => $newId,
+        ]);
+        $this->assertSame(2, $source->fresh()->items()->count());
+        $this->assertSame('needs_review', $source->fresh()->status);
+
+        // Move another item into that existing order.
+        $moveToExisting = $this->postJson("/api/admin/wa-order-candidates/{$source->id}/move-items", [
+            'item_ids' => [$itemAnas->id],
+            'target_candidate_id' => $newId,
+        ]);
+        $moveToExisting->assertOk();
+        $this->assertSame(2, WaOrderCandidate::findOrFail($newId)->items()->count());
+
+        // Moving the last item leaves the source superseded.
+        $moveLast = $this->postJson("/api/admin/wa-order-candidates/{$source->id}/move-items", [
+            'item_ids' => [$itemHikam->id],
+            'target_candidate_id' => $newId,
+        ]);
+        $moveLast->assertOk();
+        $this->assertSame('superseded', $source->fresh()->status);
+        $this->assertSame(3, WaOrderCandidate::findOrFail($newId)->items()->count());
+        $this->assertSame('needs_review', WaOrderCandidate::findOrFail($newId)->status);
+    }
+
     public function test_import_creates_order_and_rollback_restores_stock(): void
     {
         $product = Product::factory()->create(['base_price' => 50000, 'is_active' => true]);

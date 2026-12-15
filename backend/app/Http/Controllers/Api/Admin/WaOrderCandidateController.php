@@ -462,6 +462,153 @@ class WaOrderCandidateController extends Controller
         ]);
     }
 
+    public function moveItems(Request $request, WaOrderCandidate $candidate)
+    {
+        $validated = $request->validate([
+            'item_ids' => 'required|array|min:1',
+            'item_ids.*' => 'integer|exists:wa_order_candidate_items,id',
+            'target_candidate_id' => 'nullable|integer|exists:wa_order_candidates,id',
+            'new_checkout_name' => 'nullable|string|max:255',
+        ]);
+
+        if ($candidate->status === 'imported') {
+            return response()->json(['message' => 'Kandidat sudah diimport. Batalkan import terlebih dahulu.'], 422);
+        }
+        if ($candidate->status === 'superseded') {
+            return response()->json(['message' => 'Kandidat sudah digabung atau digantikan.'], 422);
+        }
+
+        $itemIds = array_values(array_unique(array_map('intval', $validated['item_ids'])));
+        $existingItems = WaOrderCandidateItem::where('candidate_id', $candidate->id)
+            ->whereIn('id', $itemIds)
+            ->get();
+
+        if ($existingItems->count() !== count($itemIds)) {
+            return response()->json(['message' => 'Sebagian item tidak ditemukan pada kandidat ini.'], 422);
+        }
+
+        $targetId = $validated['target_candidate_id'] ?? null;
+        if ($targetId !== null && (int) $targetId === (int) $candidate->id) {
+            return response()->json(['message' => 'Target pesanan harus berbeda dari kandidat ini.'], 422);
+        }
+
+        $target = null;
+
+        try {
+            DB::transaction(function () use (
+                $candidate,
+                $itemIds,
+                $targetId,
+                $validated,
+                $request,
+                &$target
+            ) {
+                $source = WaOrderCandidate::with('items')->lockForUpdate()->findOrFail($candidate->id);
+                $lockedItems = WaOrderCandidateItem::where('candidate_id', $source->id)
+                    ->whereIn('id', $itemIds)
+                    ->lockForUpdate()
+                    ->get();
+
+                if ($lockedItems->count() !== count($itemIds)) {
+                    throw new \RuntimeException('Item sudah berubah, muat ulang halaman.');
+                }
+
+                if ($targetId !== null) {
+                    $target = WaOrderCandidate::lockForUpdate()->findOrFail($targetId);
+
+                    if (in_array($target->status, ['imported', 'superseded'], true)) {
+                        throw new \RuntimeException('Pesanan tujuan tidak bisa diubah.');
+                    }
+                    if ((string) $source->group_id !== (string) $target->group_id) {
+                        throw new \RuntimeException('Hanya bisa memindahkan item ke pesanan dari grup yang sama.');
+                    }
+                    if ($source->candidate_date?->toDateString() !== $target->candidate_date?->toDateString()) {
+                        throw new \RuntimeException('Hanya bisa memindahkan item ke pesanan dari tanggal yang sama.');
+                    }
+                } else {
+                    $names = $lockedItems->pluck('recipient_name')
+                        ->filter()
+                        ->map(fn ($name) => trim((string) $name))
+                        ->filter()
+                        ->unique();
+
+                    $name = trim((string) ($validated['new_checkout_name'] ?? ''));
+                    if ($name === '') {
+                        if ($names->count() === 1) {
+                            $name = (string) $names->first();
+                        } elseif ($names->count() > 1) {
+                            $name = 'Pesanan gabungan';
+                        } else {
+                            $name = $source->checkout_name;
+                        }
+                    }
+
+                    $target = WaOrderCandidate::create([
+                        'summary_run_id' => $source->summary_run_id,
+                        'group_id' => $source->group_id,
+                        'group_name' => $source->group_name,
+                        'candidate_date' => $source->candidate_date?->toDateString(),
+                        'checkout_name' => $name,
+                        'phone_number' => null,
+                        'qobilah' => null,
+                        'payment_method' => $source->payment_method,
+                        'format_source' => $source->format_source,
+                        'confidence' => $lockedItems->max('confidence') ?? $source->confidence,
+                        'status' => 'needs_review',
+                        'notes' => 'Pesanan baru dari pemindahan item kandidat #' . $source->id,
+                        'excerpt' => $source->excerpt,
+                        'source_message_ids' => $source->source_message_ids,
+                    ]);
+                }
+
+                foreach ($lockedItems as $item) {
+                    $item->update([
+                        'candidate_id' => $target->id,
+                        'recipient_name' => $item->recipient_name ?: $target->checkout_name,
+                    ]);
+                }
+
+                $remaining = $source->items()->count();
+
+                if ($remaining === 0) {
+                    $source->update([
+                        'status' => 'superseded',
+                        'ai_notes' => trim(
+                            ($source->ai_notes ? $source->ai_notes . "\n" : '')
+                            . 'Semua item dipindahkan ke pesanan #' . $target->id
+                        ),
+                        'reviewed_by' => $request->user()->id,
+                        'reviewed_at' => now(),
+                    ]);
+                } else {
+                    $source->update([
+                        'status' => 'needs_review',
+                        'reviewed_by' => null,
+                        'reviewed_at' => null,
+                        'import_error' => null,
+                    ]);
+                }
+
+                $target->update([
+                    'status' => 'needs_review',
+                    'reviewed_by' => null,
+                    'reviewed_at' => null,
+                    'import_error' => null,
+                ]);
+            });
+        } catch (\Throwable $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json([
+            'message' => $targetId !== null
+                ? 'Item berhasil dipindahkan ke pesanan tujuan'
+                : 'Item berhasil dijadikan pesanan baru',
+            'target' => $target?->fresh(['items.product.variants', 'items.product.skus']),
+            'source' => $candidate->fresh(['items.product.variants', 'items.product.skus']),
+        ]);
+    }
+
     private function completenessError(WaOrderCandidate $candidate): ?string
     {
         $candidate->loadMissing('items');

@@ -61,8 +61,9 @@ const AdminChatOrders: React.FC<{
   const [duplicatesOnly, setDuplicatesOnly] = useState(false);
   const [selected, setSelected] = useState<any | null>(null);
   const [saving, setSaving] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<number[]>([]);
-  const [merging, setMerging] = useState(false);
+  const [selectedItemIds, setSelectedItemIds] = useState<number[]>([]);
+  const [moveTargetId, setMoveTargetId] = useState('');
+  const [moving, setMoving] = useState(false);
 
   const fetchCandidates = async () => {
     setLoading(true);
@@ -75,7 +76,6 @@ const AdminChatOrders: React.FC<{
       const res = await client.get('/admin/wa-order-candidates', { params });
       setCandidates(Array.isArray(res.data?.candidates) ? res.data.candidates : []);
       setStatuses(res.data?.statuses || {});
-      setSelectedIds([]);
     } catch (error: any) {
       console.error(error);
       toaster.create({
@@ -155,6 +155,8 @@ const AdminChatOrders: React.FC<{
 
   const openEdit = (candidate: any) => {
     setSelected(JSON.parse(JSON.stringify(candidate)));
+    setSelectedItemIds([]);
+    setMoveTargetId('');
   };
 
   useEffect(() => {
@@ -241,62 +243,31 @@ const AdminChatOrders: React.FC<{
     runAction(candidate, 'reject', { reason });
   };
 
-  const toggleSelectCandidate = (id: number, checked: boolean) => {
-    setSelectedIds((prev) => (checked ? [...new Set([...prev, id])] : prev.filter((x) => x !== id)));
+  const toggleItemSelection = (id: number, checked: boolean) => {
+    setSelectedItemIds((prev) => (checked ? [...new Set([...prev, id])] : prev.filter((x) => x !== id)));
   };
 
-  const handleMerge = async () => {
-    if (selectedIds.length < 2) return;
-    if (!window.confirm(`Gabungkan ${selectedIds.length} kandidat menjadi satu pesanan?`)) return;
-    setMerging(true);
+  const handleMoveItems = async () => {
+    if (!selected || selectedItemIds.length === 0) return;
+    setMoving(true);
     try {
-      const res = await client.post('/admin/wa-order-candidates/merge', { candidate_ids: selectedIds });
-      toaster.create({ title: res.data?.message || 'Kandidat berhasil digabungkan', type: 'success' });
-      setSelectedIds([]);
+      const res = await client.post(`/admin/wa-order-candidates/${selected.id}/move-items`, {
+        item_ids: selectedItemIds,
+        target_candidate_id: moveTargetId ? Number(moveTargetId) : null,
+      });
+      toaster.create({ title: res.data?.message || 'Item berhasil dipindahkan', type: 'success' });
       setSelected(null);
+      setSelectedItemIds([]);
+      setMoveTargetId('');
       fetchCandidates();
     } catch (error: any) {
       toaster.create({
-        title: 'Gagal menggabungkan kandidat',
+        title: 'Gagal memindahkan item',
         description: error?.response?.data?.message || 'Terjadi kesalahan',
         type: 'error',
       });
     } finally {
-      setMerging(false);
-    }
-  };
-
-  const handleSplitItem = async (itemId: number) => {
-    if (!selected) return;
-    if (!window.confirm('Pisahkan item ini menjadi pesanan baru?')) return;
-    try {
-      const res = await client.post(`/admin/wa-order-candidates/${selected.id}/items/${itemId}/split`);
-      toaster.create({ title: res.data?.message || 'Item dipisahkan', type: 'success' });
-      setSelected(null);
-      fetchCandidates();
-    } catch (error: any) {
-      toaster.create({
-        title: 'Gagal memisahkan item',
-        description: error?.response?.data?.message || 'Terjadi kesalahan',
-        type: 'error',
-      });
-    }
-  };
-
-  const handleSplitAll = async () => {
-    if (!selected) return;
-    if (!window.confirm('Pecah semua item menjadi pesanan terpisah?')) return;
-    try {
-      const res = await client.post(`/admin/wa-order-candidates/${selected.id}/split-all`);
-      toaster.create({ title: res.data?.message || 'Kandidat dipecah', type: 'success' });
-      setSelected(null);
-      fetchCandidates();
-    } catch (error: any) {
-      toaster.create({
-        title: 'Gagal memecah kandidat',
-        description: error?.response?.data?.message || 'Terjadi kesalahan',
-        type: 'error',
-      });
+      setMoving(false);
     }
   };
 
@@ -360,18 +331,6 @@ const AdminChatOrders: React.FC<{
         <Button size="sm" variant="outline" onClick={fetchCandidates}>
           <FiRefreshCw /> Refresh
         </Button>
-        {selectedIds.length > 0 && (
-          <Button
-            size="sm"
-            colorPalette="blue"
-            variant="outline"
-            loading={merging}
-            disabled={selectedIds.length < 2}
-            onClick={handleMerge}
-          >
-            <FiCopy /> Gabungkan Terpilih ({selectedIds.length})
-          </Button>
-        )}
       </HStack>
 
       {loading ? (
@@ -392,15 +351,6 @@ const AdminChatOrders: React.FC<{
                 <Stack gap={2}>
                   <HStack justify="space-between" align="flex-start" wrap="wrap" gap={2}>
                     <HStack gap={2} wrap="wrap">
-                      {!['imported', 'superseded'].includes(candidate.status) && (
-                        <Checkbox.Root
-                          checked={selectedIds.includes(candidate.id)}
-                          onCheckedChange={(e) => toggleSelectCandidate(candidate.id, !!e.checked)}
-                        >
-                          <Checkbox.HiddenInput />
-                          <Checkbox.Control><Checkbox.Indicator /></Checkbox.Control>
-                        </Checkbox.Root>
-                      )}
                       <Heading size="sm">
                         {candidate.checkout_name || '(Tanpa nama)'}
                       </Heading>
@@ -543,7 +493,17 @@ const AdminChatOrders: React.FC<{
         </Stack>
       )}
 
-      <DialogRoot open={!!selected} onOpenChange={(e) => !e.open && setSelected(null)} size="xl">
+      <DialogRoot
+        open={!!selected}
+        onOpenChange={(e) => {
+          if (!e.open) {
+            setSelected(null);
+            setSelectedItemIds([]);
+            setMoveTargetId('');
+          }
+        }}
+        size="xl"
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Review Kandidat #{selected?.id}</DialogTitle>
@@ -602,18 +562,94 @@ const AdminChatOrders: React.FC<{
 
                 <HStack justify="space-between" align="center" wrap="wrap">
                   <Text fontWeight="semibold">Item Pesanan</Text>
-                  {selected.status !== 'imported' && (selected.items || []).length > 1 && (
-                    <Button size="xs" variant="outline" colorPalette="orange" onClick={handleSplitAll}>
-                      Pisahkan Semua Jadi Pesanan Terpisah
-                    </Button>
+                  {selected.status !== 'imported' && (selected.items || []).length > 0 && (
+                    <Checkbox.Root
+                      checked={
+                        selectedItemIds.length > 0 &&
+                        selectedItemIds.length === (selected.items || []).length
+                      }
+                      onCheckedChange={(e) =>
+                        setSelectedItemIds(
+                          e.checked ? (selected.items || []).map((it: any) => it.id) : []
+                        )
+                      }
+                    >
+                      <Checkbox.HiddenInput />
+                      <Checkbox.Control><Checkbox.Indicator /></Checkbox.Control>
+                      <Checkbox.Label fontSize="sm">Pilih semua item</Checkbox.Label>
+                    </Checkbox.Root>
                   )}
                 </HStack>
+                <Text fontSize="xs" color="gray.500">
+                  Centang item yang termasuk dalam satu pesanan, lalu pindahkan ke pesanan yang ada atau jadikan pesanan baru.
+                </Text>
+
+                {selected.status !== 'imported' && selectedItemIds.length > 0 && (
+                  <Box p={3} borderWidth="1px" borderRadius="md" bg="blue.50">
+                    <Stack gap={2}>
+                      <Text fontWeight="medium" fontSize="sm">
+                        {selectedItemIds.length} item dipilih
+                      </Text>
+                      <HStack gap={2} wrap="wrap" align="flex-end">
+                        <Box flex="1" minW="220px">
+                          <Text fontSize="xs" mb={1} fontWeight="medium">Pindahkan ke</Text>
+                          <NativeSelect.Root size="sm">
+                            <NativeSelect.Field
+                              value={moveTargetId}
+                              onChange={(e) => setMoveTargetId(e.target.value)}
+                            >
+                              <option value="">— Jadikan pesanan baru —</option>
+                              {candidates
+                                .filter(
+                                  (c: any) =>
+                                    c.id !== selected.id &&
+                                    !['imported', 'superseded'].includes(c.status) &&
+                                    String(c.group_id || '') === String(selected.group_id || '') &&
+                                    String(c.candidate_date || '').slice(0, 10) ===
+                                      String(selected.candidate_date || '').slice(0, 10)
+                                )
+                                .map((c: any) => (
+                                  <option key={c.id} value={c.id}>
+                                    #{c.id} – {c.checkout_name || 'Tanpa nama'} ({(c.items || []).length} item)
+                                  </option>
+                                ))}
+                            </NativeSelect.Field>
+                          </NativeSelect.Root>
+                        </Box>
+                        <Button size="sm" colorPalette="blue" onClick={handleMoveItems} loading={moving}>
+                          Terapkan Pemindahan
+                        </Button>
+                      </HStack>
+                      <Text fontSize="xs" color="gray.500">
+                        Simpan dulu perubahan produk/varian bila baru diedit sebelum memindahkan item.
+                      </Text>
+                    </Stack>
+                  </Box>
+                )}
+
                 {(selected.items || []).map((item: any, index: number) => {
                   const product = products.find((p) => p.id === item.product_id);
                   const variants = product?.variants || [];
                   return (
                     <Box key={item.id} p={3} borderWidth="1px" borderRadius="md">
                       <Stack gap={2}>
+                        <HStack justify="space-between" align="center" wrap="wrap">
+                          <Checkbox.Root
+                            checked={selectedItemIds.includes(item.id)}
+                            onCheckedChange={(e) => toggleItemSelection(item.id, !!e.checked)}
+                          >
+                            <Checkbox.HiddenInput />
+                            <Checkbox.Control><Checkbox.Indicator /></Checkbox.Control>
+                            <Checkbox.Label fontSize="xs" fontWeight="medium">
+                              Pilih item untuk dipindah / digabung
+                            </Checkbox.Label>
+                          </Checkbox.Root>
+                          {item.recipient_name && (
+                            <Text fontSize="xs" color="gray.500">
+                              Penerima: {item.recipient_name}
+                            </Text>
+                          )}
+                        </HStack>
                         <HStack gap={3} wrap="wrap" align="flex-end">
                           <Box flex="1" minW="220px">
                             <Text fontSize="xs" fontWeight="medium" mb={1}>Produk</Text>
@@ -689,18 +725,6 @@ const AdminChatOrders: React.FC<{
                         )}
                         {item.sku && (
                           <Text fontSize="xs" color="gray.500">SKU terdeteksi: {item.sku}</Text>
-                        )}
-                        {(selected.items || []).length > 1 && selected.status !== 'imported' && (
-                          <HStack justify="flex-end">
-                            <Button
-                              size="xs"
-                              variant="outline"
-                              colorPalette="orange"
-                              onClick={() => handleSplitItem(item.id)}
-                            >
-                              Pisahkan jadi pesanan baru
-                            </Button>
-                          </HStack>
                         )}
                       </Stack>
                     </Box>
